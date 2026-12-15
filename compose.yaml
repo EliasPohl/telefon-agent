@@ -4,7 +4,7 @@
 # festgenagelt sein, sonst ist die Attestierung wertlos.
 services:
   telefon-agent:
-    image: ghcr.io/eliaspohl/telefon-agent:580b76cbad1fb5bcfaaab009d8a01fac05ad718c@sha256:74fbcb64e61c3faeecdf63b15c6a5d91a90347c0fe4a4e137870aec17dabbe50
+    image: ghcr.io/eliaspohl/telefon-agent:bd2e59ce1a7c630fd17a7c3decfd82bb915228f8@sha256:713e88bfba0e38a3d477f201918fb7518d31465688c6e4f4105bf250e66f6979
     platform: linux/amd64
     restart: always
     ports:
