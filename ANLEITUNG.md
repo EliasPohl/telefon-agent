@@ -52,7 +52,8 @@ Package settings* auf **Public** stellen (ROFL muss es laden können, Secrets
 stehen nicht im Image).
 
 In der Zusammenfassung des Workflow-Laufs steht die Zeile `Image: …@sha256:…`.
-Diese komplette Zeile in `compose.yaml` bei `image:` eintragen.
+Diese komplette Zeile in `compose.yaml` bei `image:` eintragen. (Für den ersten
+Stand ist das schon erledigt, das Image ist öffentlich.)
 
 ## 5. ROFL-App anlegen
 
