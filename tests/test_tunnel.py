@@ -1,8 +1,7 @@
 import asyncio
 import json
 import sys
-import threading
-import time
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -124,11 +123,11 @@ def test_ende_zu_ende(tmp_path):
 
     from brain_bruecke import bruecke
     from telefon_agent.adapter.brain_tunnel import BrainTunnel
-    from telefon_agent.app import Zustand, app_bauen
-    from tests.test_kern import konfig
     from telefon_agent.adapter.schluessel import LokalSchluessel
     from telefon_agent.adapter.telefonie_twilio import TwilioTelefonie
+    from telefon_agent.app import Zustand, app_bauen
     from telefon_agent.kern.notizen import Notizbuch
+    from tests.test_kern import konfig
 
     enk = EnklavenSchluessel.neu()
     brain = Ed25519PrivateKey.generate()
@@ -141,11 +140,6 @@ def test_ende_zu_ende(tmp_path):
         dienste=None,
         tunnel_fp=enk.fingerabdruck(),
     )
-    server = uvicorn.Server(uvicorn.Config(app_bauen(z), port=8766, log_level="warning"))
-    t = threading.Thread(target=server.run, daemon=True)
-    t.start()
-    time.sleep(1.0)
-
     log = tmp_path / "motor.log"
     schl = tmp_path / "brain.key"
     schl.write_text(brain.private_bytes_raw().hex())
@@ -154,67 +148,35 @@ def test_ende_zu_ende(tmp_path):
         app_id="",
         erwartete_enclaves=[],
         schluessel_datei=str(schl),
-        motor_befehl=[sys.executable, "tests/fake_motor.py", str(log)],
+        motor_befehl=[sys.executable, str(Path(__file__).parent / "fake_motor.py"), str(log)],
         fingerabdruck_fest=enk.fingerabdruck(),
     )
 
     async def ablauf():
-        bruecken_task = asyncio.create_task(bruecke.einmal(e, brain))
-        for _ in range(100):
-            if tunnel.verbunden():
-                break
+        server = uvicorn.Server(uvicorn.Config(app_bauen(z), port=8766, log_level="warning"))
+        server_task = asyncio.create_task(server.serve())
+        while not server.started:
             await asyncio.sleep(0.05)
-        assert tunnel.verbunden()
-        # Aufrufe laufen in der Event-Schleife des Servers; von dort ausfuehren
-        return bruecken_task
+        bruecken_task = asyncio.create_task(bruecke.einmal(e, brain))
+        try:
+            for _ in range(200):
+                if tunnel.verbunden():
+                    break
+                await asyncio.sleep(0.05)
+            assert tunnel.verbunden()
+            assert await tunnel.suche("Wann ist der Zahnarzt?") == "Treffer zu: Wann ist der Zahnarzt?"
+            assert await tunnel.notiz_ablegen("Anruf: Max", "Bitte unter 0151 2345678 zurueckrufen") is True
+            assert await tunnel._aufruf("loeschen", {"pfad": "x"}) is None
+        finally:
+            bruecken_task.cancel()
+            try:
+                await bruecken_task
+            except BaseException:
+                pass
+            server.should_exit = True
+            await server_task
 
-    loop = asyncio.new_event_loop()
-    bruecken_task = loop.run_until_complete(ablauf())
-
-    def im_server(coro):
-        return asyncio.run_coroutine_threadsafe(coro, server_loop).result(timeout=10)
-
-    # Event-Schleife des Servers finden (uvicorn laeuft im Thread)
-    server_loop = None
-    for _ in range(50):
-        server_loop = getattr(server, "_loop", None) or _uvicorn_loop(server)
-        if server_loop:
-            break
-        time.sleep(0.05)
-
-    async def bruecke_weiterlaufen_lassen(sek):
-        await asyncio.sleep(sek)
-
-    import concurrent.futures
-
-    with concurrent.futures.ThreadPoolExecutor() as ex:
-        f_suche = ex.submit(im_server, tunnel.suche("Wann ist der Zahnarzt?"))
-        loop.run_until_complete(bruecke_weiterlaufen_lassen(1.5))
-        assert f_suche.result() == "Treffer zu: Wann ist der Zahnarzt?"
-        f_notiz = ex.submit(im_server, tunnel.notiz_ablegen("Anruf: Max", "Bitte unter 0151 2345678 zurueckrufen"))
-        loop.run_until_complete(bruecke_weiterlaufen_lassen(1.5))
-        assert f_notiz.result() is True
-        f_fremd = ex.submit(im_server, tunnel._aufruf("loeschen", {"pfad": "x"}))
-        loop.run_until_complete(bruecke_weiterlaufen_lassen(0.2))
-        assert f_fremd.result() is None
-
-    eintraege = [json.loads(z) for z in log.read_text().splitlines()]
+    asyncio.run(ablauf())
+    eintraege = [json.loads(zeile) for zeile in log.read_text().splitlines()]
     assert [x["werkzeug"] for x in eintraege] == ["suche", "notiz_ablegen"]
     assert "2345678" not in eintraege[1]["text"] and eintraege[1]["projekt"] is None
-
-    bruecken_task.cancel()
-    try:
-        loop.run_until_complete(bruecken_task)
-    except BaseException:
-        pass
-    loop.close()
-    server.should_exit = True
-    t.join(timeout=5)
-
-
-def _uvicorn_loop(server):
-    for s in getattr(server, "servers", []) or []:
-        lp = getattr(s, "_loop", None)
-        if lp:
-            return lp
-    return None
