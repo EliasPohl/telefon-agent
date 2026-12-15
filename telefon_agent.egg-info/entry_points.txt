@@ -1,3 +1,0 @@
-[console_scripts]
-brain-bruecke = brain_bruecke.__main__:main
-telefon-agent = telefon_agent.app:main

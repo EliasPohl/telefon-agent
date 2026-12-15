@@ -101,6 +101,7 @@ Nötig sind:
 | `EIGENTUEMER_NUMMERN` | deine eigene Handynummer, Format `+49…` |
 | `KONTAKT_NUMMERN` | bekannte Nummern, mit Komma getrennt (darf leer sein) |
 | `ANRUF_ZIELE_ERLAUBT` | Nummern, die der Agent anrufen darf (nur Leute, die zugestimmt haben) |
+| `EIGENTUEMER_NAME` | dein Vorname, so nennt Nami dich am Telefon |
 | `CODEWORT` | ein Wort, mit dem du dich am Telefon als Eigentümer ausweist |
 | `VERWALTUNG_TOKEN` | langes Zufallswort, z. B. `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `BRAIN_SCHLUESSEL_OEFFENTLICH` | erst für S2/S3 (siehe unten), vorerst weglassen |

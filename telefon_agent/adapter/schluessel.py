@@ -2,7 +2,7 @@
 
 RoflSchluessel: holt Schluessel aus rofl-appd (Unix-Socket, nur in der Enklave).
 Der Schluessel wird im TEE aus der App-Identitaet abgeleitet und bleibt gleich,
-solange die App-ID gleich bleibt. Weder Betreiber noch Elias sehen ihn.
+solange die App-ID gleich bleibt. Weder Betreiber noch Eigentuemer sehen ihn.
 
 LokalSchluessel: nur fuer Entwicklung und Tests auf dem eigenen Rechner.
 """

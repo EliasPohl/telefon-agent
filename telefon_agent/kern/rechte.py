@@ -1,7 +1,7 @@
 """Rechtetabelle: Werkzeug x Anruferklasse -> ja / nein / nur mit Bestaetigung.
 
 Grundsatz aus dem Bericht: Die Rufnummer allein beweist nichts (sie laesst sich
-faelschen). Wer von Elias' Nummer anruft, ist erst nach dem Codewort "Eigentuemer".
+faelschen). Wer von der Nummer des Eigentuemers anruft, ist erst nach dem Codewort "Eigentuemer".
 Unbekannte koennen nur eine Nachricht hinterlassen (ein "Antrag"), nie etwas ausloesen.
 """
 
