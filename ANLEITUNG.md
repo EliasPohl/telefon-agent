@@ -8,6 +8,22 @@ dein eigenes Terminal.
 und Anthropic geben Startguthaben; für die Tests reichen wenige Dollar
 Anthropic-Guthaben. Nichts davon ist ein Abo.
 
+## Schnellstart (Windows, nach Schritt 5)
+
+1. In `.env` drei Werte einfügen: `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`,
+   `TWILIO_AUTH_TOKEN`. Die Twilio-Nummer holt das Skript selbst aus dem Konto.
+2. Speichern.
+3. Ausführen:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File los.ps1
+```
+
+Das Skript prüft die Formate (nur ok/falsch), setzt die Secrets, führt
+`rofl update` und `rofl deploy` aus (fragt nach dem Wallet-Passwort), setzt den
+Twilio-Webhook auf die Proxy-Adresse und wartet, bis `/gesund` antwortet.
+Mit `-Trocken` prüft es nur die Formate. Neu bauen unter Windows: `bauen-windows.ps1`.
+
 ## 1. Werkzeuge installieren (einmalig)
 
 Auf deinem Rechner fehlt noch die Oasis CLI, Python 3.14 ist schon da.
