@@ -8,3 +8,4 @@ brain-tunnel.key
 .venv/
 *.orc
 stimmproben/
+lokal-daten/

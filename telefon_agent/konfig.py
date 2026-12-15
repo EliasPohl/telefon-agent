@@ -34,9 +34,10 @@ class Konfig:
 
     # Spracherkennung / Sprachausgabe (austauschbar)
     stt_anbieter: str = "deepgram"  # deepgram | whisper (lokal)
-    tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram
+    tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram | qwen3 (Platzhalter)
     deepgram_api_key: str = ""
     tts_stimme: str = ""
+    tts_referenz_wav: str = ""  # Pfad, fuer pocket/qwen3
 
     # Telefonie (Twilio Media Streams ueber WebSocket)
     twilio_account_sid: str = ""
@@ -64,7 +65,6 @@ class Konfig:
     # Persona
     agent_name: str = "Nami"
     eigentuemer_name: str = "dem Anschlussinhaber"  # per EIGENTUEMER_NAME setzen
-    berliner_ton: bool = True
     fehlersuche: bool = False  # nur lokal: volle Fehlermeldungen (koennen Inhalte enthalten)
 
     @classmethod
@@ -78,6 +78,7 @@ class Konfig:
             tts_anbieter=os.getenv("TTS_ANBIETER", "pocket"),
             deepgram_api_key=os.getenv("DEEPGRAM_API_KEY", ""),
             tts_stimme=os.getenv("TTS_STIMME", ""),
+            tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
             twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
             twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
             twilio_nummer=os.getenv("TWILIO_NUMMER", ""),
@@ -93,7 +94,6 @@ class Konfig:
             datenverzeichnis=os.getenv("DATENVERZEICHNIS", "/daten"),
             agent_name=os.getenv("AGENT_NAME", "Nami"),
             eigentuemer_name=os.getenv("EIGENTUEMER_NAME", "dem Anschlussinhaber"),
-            berliner_ton=os.getenv("BERLINER_TON", "1") not in ("0", "nein", "false"),
             fehlersuche=os.getenv("FEHLERSUCHE", "0") == "1",
         )
 

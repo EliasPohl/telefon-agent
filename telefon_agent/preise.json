@@ -1,0 +1,21 @@
+{
+  "stand": "2026-12-16",
+  "waehrung": "USD",
+  "llm": {
+    "claude-haiku-5-5": {
+      "eingabe_je_mtok": 0.10, "ausgabe_je_mtok": 0.50,
+      "cache_lesen_je_mtok": 0.01, "cache_schreiben_je_mtok": 0.125,
+      "quelle": "Anthropic-Preisliste (Skill-Cache 2026-11-03); Cache = 0,1x bzw. 1,25x Eingabe, angenommen"
+    }
+  },
+  "stt": {"nova-3": {"je_minute": 0.0048, "quelle": "deepgram.com/pricing, Pay as you go, Aktionspreis (sonst 0,0077), abgerufen 2026-12-16"}},
+  "tts": {
+    "deepgram": {"je_1000_zeichen": 0.030, "quelle": "deepgram.com/pricing, Aura-2, abgerufen 2026-12-16"},
+    "pocket": {"je_1000_zeichen": 0.0, "quelle": "laeuft lokal"},
+    "qwen3": {"je_1000_zeichen": 0.0, "quelle": "laeuft lokal"}
+  },
+  "telefonie_je_minute": {
+    "browser": {"preis": 0.0, "quelle": "lokaler Test, kein Telefonnetz"},
+    "twilio": {"preis": 0.0085, "quelle": "UNGEPRUEFT, Twilio-Eingang; vor Nutzung auf twilio.com/voice/pricing pruefen"}
+  }
+}

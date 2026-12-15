@@ -1,4 +1,4 @@
-# Schnellstart: Twilio-Nummer holen, Formate pruefen, schritt2.ps1 (Secrets, update, deploy),
+﻿# Schnellstart: Twilio-Nummer holen, Formate pruefen, schritt2.ps1 (Secrets, update, deploy),
 # Twilio-Webhook auf die Proxy-Adresse setzen, auf /gesund warten.
 # Gibt nie Schluessel, Tokens oder Nummern aus. Fragt (in schritt2.ps1) nach dem Wallet-Passwort.
 param([switch]$Trocken)  # nur .env laden und Formate pruefen, nichts aendern
@@ -25,7 +25,7 @@ function Invoke-Twilio([string]$methode, [string]$pfad, $body = $null) {
 }
 
 $regeln = [ordered]@{
-    ANTHROPIC_API_KEY   = '^sk-ant-api\S+$'
+    ANTHROPIC_API_KEY   = '^sk-ant-\S+$'
     DEEPGRAM_API_KEY    = '^\S{32,}$'
     TWILIO_ACCOUNT_SID  = '^AC[0-9a-fA-F]{32}$'
     TWILIO_AUTH_TOKEN   = '^[0-9a-fA-F]{32}$'

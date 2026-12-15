@@ -7,23 +7,50 @@ Es werden keine Gespraechsinhalte geloggt.
 
 from __future__ import annotations
 
+import time
+
 from fastapi import WebSocket
 
 from .kern.gespraech import Sitzung, begruessung, systemanweisung, werkzeuge
+from .kern.kosten import Mengen
 from .ports import Sprachdienste
 
 # Pausen nach dem Bericht: kurze Pause 150-400 ms bevor das Ende der Aeusserung gilt.
 VAD_STOP_SEKUNDEN = 0.3
 MAX_GESPRAECH_SEKUNDEN = 600
+# Puffer fuer die Ausgabe in 10-ms-Stuecken (Standard 4); groesser glaettet Aussetzer bei CPU-Spitzen
+AUSGABE_10MS_STUECKE = 8
 
 
-async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachdienste, latenzbuch=None) -> str:
+def mengen_beobachter(mengen: Mengen):
+    """Zaehlt Tokens und TTS-Zeichen aus den Pipecat-Metriken (nur Zahlen)."""
+    from pipecat.frames.frames import MetricsFrame
+    from pipecat.metrics.metrics import LLMUsageMetricsData, TTSUsageMetricsData
+    from pipecat.observers.base_observer import BaseObserver
+
+    class Mengenbeobachter(BaseObserver):
+        async def on_push_frame(self, data):
+            if not isinstance(data.frame, MetricsFrame):
+                return
+            for d in data.frame.data:
+                if isinstance(d, LLMUsageMetricsData):
+                    mengen.eingabe_tokens += d.value.prompt_tokens
+                    mengen.ausgabe_tokens += d.value.completion_tokens
+                    mengen.cache_lesen_tokens += d.value.cache_read_input_tokens or 0
+                    mengen.cache_schreiben_tokens += d.value.cache_creation_input_tokens or 0
+                elif isinstance(d, TTSUsageMetricsData):
+                    mengen.tts_zeichen += d.value
+
+    return Mengenbeobachter(observe_every_push=False)
+
+
+async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachdienste, latenzbuch=None, kostenbuch=None) -> str:
     """Fuehrt das Gespraech bis zum Ende. Gibt die Twilio-CallSid zurueck."""
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.audio.vad.vad_analyzer import VADParams
     from pipecat.frames.frames import EndFrame, LLMRunFrame
     from pipecat.pipeline.pipeline import Pipeline
-    from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
+    from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
     from pipecat.processors.aggregators.llm_context import LLMContext
     from pipecat.processors.aggregators.llm_response_universal import (
         LLMContextAggregatorPair,
@@ -50,6 +77,7 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
             audio_out_enabled=True,
             add_wav_header=False,
             session_timeout=MAX_GESPRAECH_SEKUNDEN,
+            audio_out_10ms_chunks=AUSGABE_10MS_STUECKE,
             # Legt am Ende ueber die Twilio-API auf; Zugangsdaten aus der Konfig, nicht aus os.environ
             serializer=TwilioFrameSerializer(
                 stream_sid=daten["stream_id"],
@@ -86,10 +114,12 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
     async def erste_antwort(_obs, sekunden):
         erste["ms"] = round(float(sekunden) * 1000)
 
+    mengen = Mengen()
     worker = PipelineWorker(
         pipeline,
+        params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         processor_unusable_policy=ProcessorUnusablePolicy.END,
-        observers=[messung],
+        observers=[messung, mengen_beobachter(mengen)],
     )
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
@@ -108,9 +138,14 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
     async def getrennt(_transport, _client):
         await runner.cancel()
 
+    beginn = time.monotonic()
     try:
         await runner.run()
     finally:
+        if kostenbuch is not None:
+            dauer = time.monotonic() - beginn
+            mengen.stt_sekunden = dauer  # Deepgram-Streaming rechnet die ganze Gespraechsdauer ab
+            kostenbuch.gespraech_ablegen(mengen, k.modell, k.tts_anbieter, "twilio", dauer)
         if latenzbuch is not None:
             latenzbuch.anruf_ablegen(runden_ms, erste.get("ms"))
     return call_sid

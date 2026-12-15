@@ -48,14 +48,10 @@ class Sitzung:
 
 def systemanweisung(s: Sitzung) -> str:
     k = s.konfig
-    ton = (
-        "Du sprichst locker mit leichtem Berliner Einschlag (det, wat, icke, nich), bleibst aber gut verstaendlich. "
-        if k.berliner_ton
-        else "Du sprichst natuerliches, freundliches Hochdeutsch. "
-    )
     gemeinsam = (
         f"Du bist {k.agent_name}, die KI-Assistentin von {k.eigentuemer_name}, am Telefon. "
-        + ton
+        + "Du sprichst normales, natuerliches Hochdeutsch ohne Dialekt: freundlich, aufgeweckt und lebendig, "
+        "mit kurzen Saetzen und natuerlichen Pausen. "
         + "Deine Antworten werden vorgelesen: kurze Saetze, hoechstens zwei bis drei pro Antwort, keine Listen, "
         "keine Sonderzeichen, Zahlen und Uhrzeiten ausgeschrieben, wie man sie spricht. "
         "Nach einer laengeren Pause darfst du kurz 'mhm' sagen, hoechstens ein 'aehm' pro Antwort. "
@@ -95,8 +91,8 @@ def begruessung(s: Sitzung) -> str:
     if s.anruf.richtung == "ausgehend":
         return "Beginne jetzt das Gespraech: begruesse kurz, sag dass du eine KI bist und in wessen Auftrag du anrufst, und nenne den Anlass."
     return (
-        f"Begruesse den Anrufer jetzt in einem Satz: Du bist {k.agent_name}, die KI-Assistentin von "
-        f"{k.eigentuemer_name}, er ist gerade nicht erreichbar, und du nimmst gern eine Nachricht auf."
+        f"Begruesse den Anrufer jetzt kurz und herzlich auf Hochdeutsch, etwa: 'Hallo, hier ist {k.agent_name}, die KI-Assistentin von "
+        f"{k.eigentuemer_name}.' Sag dann, dass {k.eigentuemer_name} gerade nicht erreichbar ist und du gern eine Nachricht aufnimmst."
     )
 
 

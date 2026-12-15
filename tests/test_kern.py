@@ -265,3 +265,33 @@ def test_host_aus_anfrage_wenn_nicht_gesetzt(tmp_path):
     sig = signatur("geheim", "https://p8080.m9.rofl.app/twilio/anruf", daten)
     r = c.post("/twilio/anruf", data=daten, headers={"X-Twilio-Signature": sig, "Host": "p8080.m9.rofl.app"})
     assert r.status_code == 200 and "wss://p8080.m9.rofl.app/twilio/ws/" in r.text
+
+
+def test_kosten_berechnung_und_summen(tmp_path):
+    from telefon_agent.kern.kosten import Kostenbuch, Mengen, kosten_berechnen, preise_laden
+
+    preise = preise_laden()
+    m = Mengen(eingabe_tokens=1_000_000, ausgabe_tokens=1_000_000, stt_sekunden=60, tts_zeichen=1000)
+    k = kosten_berechnen(m, preise, "claude-haiku-5-5", "deepgram", "browser", 60)
+    assert k["llm"] == 0.6 and k["telefonie"] == 0
+    assert k["stt"] == preise["stt"]["nova-3"]["je_minute"]
+    assert k["summe"] == round(0.6 + k["stt"] + 0.03, 6)
+
+    kb = Kostenbuch(str(tmp_path))
+    jetzt = 1_800_000_000
+    kb.gespraech_ablegen(m, "claude-haiku-5-5", "deepgram", "browser", 60, jetzt=jetzt)
+    kb.gespraech_ablegen(Mengen(), "claude-haiku-5-5", "pocket", "twilio", 120, jetzt=jetzt - 40 * 86400)
+    a = kb.auswertung(jetzt=jetzt)
+    assert a["gespraeche"] == 2 and a["heute"] == k["summe"]
+    assert a["gesamt"] == round(k["summe"] + 2 * preise["telefonie_je_minute"]["twilio"]["preis"], 6)
+    assert a["letzte"][0]["zeit"] == jetzt and "anliegen" not in str(a)
+
+
+def test_kosten_route_braucht_token(tmp_path):
+    from telefon_agent.kern.kosten import Kostenbuch
+
+    c, z = client(tmp_path)
+    z.kostenbuch = Kostenbuch(str(tmp_path))
+    assert c.get("/verwaltung/kosten").status_code == 401
+    r = c.get("/verwaltung/kosten", headers={"Authorization": f"Bearer {z.konfig.verwaltung_token}"})
+    assert r.status_code == 200 and r.json()["gesamt"] == 0
