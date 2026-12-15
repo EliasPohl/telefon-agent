@@ -64,7 +64,7 @@ class Konfig:
     # Persona
     agent_name: str = "Nami"
     eigentuemer_name: str = "dem Anschlussinhaber"  # per EIGENTUEMER_NAME setzen
-    berliner_ton: bool = True
+    berliner_ton: bool = False
     fehlersuche: bool = False  # nur lokal: volle Fehlermeldungen (koennen Inhalte enthalten)
 
     @classmethod
@@ -93,7 +93,7 @@ class Konfig:
             datenverzeichnis=os.getenv("DATENVERZEICHNIS", "/daten"),
             agent_name=os.getenv("AGENT_NAME", "Nami"),
             eigentuemer_name=os.getenv("EIGENTUEMER_NAME", "dem Anschlussinhaber"),
-            berliner_ton=os.getenv("BERLINER_TON", "1") not in ("0", "nein", "false"),
+            berliner_ton=os.getenv("BERLINER_TON", "0") in ("1", "ja", "true"),
             fehlersuche=os.getenv("FEHLERSUCHE", "0") == "1",
         )
 
