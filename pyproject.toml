@@ -1,0 +1,25 @@
+[project]
+name = "telefon-agent"
+version = "0.1.0"
+description = "Eigener Telefon-Agent mit Claude Haiku, laeuft als Container in Oasis ROFL (Intel TDX)"
+requires-python = ">=3.12"
+dependencies = [
+  "pipecat-ai[anthropic,deepgram,silero,websocket]==1.18.0",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.9",
+  "httpx>=0.27",
+  "cryptography>=46",  # ML-KEM-768
+]
+
+[project.optional-dependencies]
+bruecke = ["mcp>=2.3,<3", "websockets>=13", "cryptography>=46"]
+lokale-stimme = ["pipecat-ai[pocket-tts]==1.18.0"]
+test = ["pytest>=8", "mcp>=2.3,<3", "websockets>=13"]
+
+[project.scripts]
+telefon-agent = "telefon_agent.app:main"
+brain-bruecke = "brain_bruecke.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["telefon_agent*", "brain_bruecke*"]

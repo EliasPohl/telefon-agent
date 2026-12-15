@@ -1,0 +1,19 @@
+# Brain-Bruecke (laeuft auf dem Rechner mit dem privaten Brain)
+schluessel_datei = "brain-tunnel.key"   # mit "python -m brain_bruecke schluessel brain-tunnel.key" erzeugen
+oasis = "oasis"                          # Pfad zur Oasis CLI
+
+[enklave]
+adresse = "wss://p8080.mXXX.test-proxy-a.rofl.app/brain/tunnel"
+app_id = "rofl1..."
+netz = "testnet"
+paratime = "sapphire"
+# Code-Fingerabdruecke aus "oasis rofl build" (stehen auch in rofl.yaml unter policy.enclaves).
+# Steht auf der Chain ein anderer Fingerabdruck, baut die Bruecke keine Verbindung auf.
+erwartete_enclaves = ["..."]
+
+[motor]
+# Der Brain-Motor als MCP-Server ueber stdio, mit eigenem Zugang "telefon"
+# (in ~/.brain/policy.toml als [zugang.telefon] anlegen, siehe ANLEITUNG.md).
+# <LOCALAPPDATA> durch den echten Pfad ersetzen, z. B. C:/Users/<name>/AppData/Local
+befehl = ["<LOCALAPPDATA>/SecondBrain/runtime/python.exe", "-m", "brain.server"]
+umgebung = { PYTHONPATH = "<LOCALAPPDATA>/SecondBrain/repo", BRAIN_ZUGANG = "telefon" }

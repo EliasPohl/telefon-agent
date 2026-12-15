@@ -1,0 +1,41 @@
+# ROFL-Compose. Werte in ${...} kommen als verschluesselte Secrets aus
+# "oasis rofl secret set" und sind nur in der Enklave lesbar.
+# Das Image muss oeffentlich auf ghcr.io (oder docker.io) liegen und per Digest
+# festgenagelt sein, sonst ist die Attestierung wertlos.
+services:
+  telefon-agent:
+    image: ghcr.io/KONTO/telefon-agent:0.1.0@sha256:DIGEST
+    platform: linux/amd64
+    restart: always
+    ports:
+      - "8080:8080"
+    annotations:
+      # TLS endet im TEE (Let's Encrypt). Lange Verbindungen fuer Anrufe und den
+      # Brain-Tunnel (Pings alle 20 s). Kappt der Anbieter frueher, verbindet die Bruecke neu.
+      net.oasis.proxy.ports.8080.mode: terminate-tls
+      net.oasis.proxy.ports.8080.timeout_rw: 60
+      net.oasis.proxy.ports.8080.timeout_connection: 86400
+    environment:
+      OEFFENTLICHER_HOST: ${OEFFENTLICHER_HOST}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
+      TWILIO_NUMMER: ${TWILIO_NUMMER}
+      EIGENTUEMER_NUMMERN: ${EIGENTUEMER_NUMMERN}
+      KONTAKT_NUMMERN: ${KONTAKT_NUMMERN}
+      ANRUF_ZIELE_ERLAUBT: ${ANRUF_ZIELE_ERLAUBT}
+      CODEWORT: ${CODEWORT}
+      VERWALTUNG_TOKEN: ${VERWALTUNG_TOKEN}
+      BRAIN_SCHLUESSEL_OEFFENTLICH: ${BRAIN_SCHLUESSEL_OEFFENTLICH}
+      MODELL: claude-haiku-5-5
+      STT_ANBIETER: deepgram
+      TTS_ANBIETER: pocket
+      SCHLUESSEL_QUELLE: rofl
+      DATENVERZEICHNIS: /daten
+    volumes:
+      - /run/rofl-appd.sock:/run/rofl-appd.sock
+      - daten:/daten
+
+volumes:
+  daten:

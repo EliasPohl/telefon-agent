@@ -1,0 +1,16 @@
+# Zum Ausprobieren auf dem eigenen Rechner (ohne Enklave):
+#   cp .env.beispiel .env   (Werte selbst eintragen, .env nie teilen)
+#   docker compose -f compose.lokal.yaml up --build
+services:
+  telefon-agent:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file: .env
+    environment:
+      SCHLUESSEL_QUELLE: lokal
+      DATENVERZEICHNIS: /daten
+    volumes:
+      - daten:/daten
+volumes:
+  daten:

@@ -1,0 +1,247 @@
+# Anleitung: Telefon-Agent im Oasis-Testnetz starten (Schritt S0)
+
+Diese Schritte machst du selbst, weil sie Konten, Schlüssel oder Zustimmungen
+brauchen. Schlüssel und Telefonnummern gibst du nie in den Chat, sondern nur in
+dein eigenes Terminal.
+
+**Was es kostet:** Das Testnetz ist kostenlos (Test-Tokens). Twilio, Deepgram
+und Anthropic geben Startguthaben; für die Tests reichen wenige Dollar
+Anthropic-Guthaben. Nichts davon ist ein Abo.
+
+## 1. Werkzeuge installieren (einmalig)
+
+Auf deinem Rechner fehlt noch die Oasis CLI, Python 3.14 ist schon da.
+
+1. Docker Desktop (Windows) installieren und starten.
+2. Oasis CLI installieren: https://github.com/oasisprotocol/cli/releases
+   (Windows-Zip entpacken, `oasis.exe` in einen Ordner im PATH legen).
+   Test: `oasis --version`.
+
+## 2. Wallet und Test-Tokens
+
+```shell
+oasis wallet create telefon --file.algorithm secp256k1-bip44
+oasis wallet show telefon
+```
+
+Die Adresse (beginnt mit `oasis1…`) auf https://faucet.testnet.oasis.io
+eintragen und Tokens anfordern. Eine Maschine kostet 5 TEST pro Stunde,
+die App-Registrierung etwa 100 TEST. Bei Bedarf später nachfordern.
+
+**Merk dir das Wallet-Passwort.** Ohne es kommst du nicht mehr an die App.
+
+## 3. Konten für die Dienste
+
+| Dienst | Wofür | Was du brauchst |
+|---|---|---|
+| Anthropic Console | Claude Haiku als Gehirn | API-Schlüssel |
+| Deepgram | Spracherkennung (200 $ Startguthaben) | API-Schlüssel |
+| Twilio | Telefonnummer und Anrufe | Account SID, Auth Token, eine Nummer |
+
+Bei Twilio reicht für den Test das Probekonto mit einer günstigen US-Nummer.
+Im Probekonto kann der Agent nur verifizierte Nummern anrufen, und vor jedem
+Anruf läuft eine kurze Twilio-Ansage. Eine deutsche Nummer braucht Ausweis und
+Adressnachweis und kommt erst später.
+
+## 4. Image bauen
+
+Am einfachsten über GitHub: Code in ein Repository legen, der Workflow
+`.github/workflows/bauen.yml` testet und baut das Image und legt es auf
+`ghcr.io` ab. Danach das Paket auf GitHub unter *Packages → telefon-agent →
+Package settings* auf **Public** stellen (ROFL muss es laden können, Secrets
+stehen nicht im Image).
+
+In der Zusammenfassung des Workflow-Laufs steht die Zeile `Image: …@sha256:…`.
+Diese komplette Zeile in `compose.yaml` bei `image:` eintragen.
+
+## 5. ROFL-App anlegen
+
+Im Ordner mit `compose.yaml`:
+
+```shell
+oasis rofl init
+oasis rofl create --network testnet --account telefon
+```
+
+In der neu entstandenen `rofl.yaml` die Ressourcen anpassen (Pocket TTS braucht
+Speicher):
+
+```yaml
+resources:
+  memory: 4096
+  cpus: 2
+  storage:
+    kind: disk-persistent
+    size: 4096
+```
+
+Dann bauen:
+
+```shell
+oasis rofl build
+```
+
+## 6. Secrets setzen
+
+Jeden Wert so setzen (der Wert erscheint nirgends im Klartext auf der Chain):
+
+```shell
+echo -n "WERT" | oasis rofl secret set ANTHROPIC_API_KEY -
+```
+
+Nötig sind:
+
+| Name | Inhalt |
+|---|---|
+| `ANTHROPIC_API_KEY` | Anthropic-Schlüssel |
+| `DEEPGRAM_API_KEY` | Deepgram-Schlüssel |
+| `TWILIO_ACCOUNT_SID` | beginnt mit `AC…` |
+| `TWILIO_AUTH_TOKEN` | Twilio Auth Token |
+| `TWILIO_NUMMER` | deine Twilio-Nummer, Format `+1…` |
+| `EIGENTUEMER_NUMMERN` | deine eigene Handynummer, Format `+49…` |
+| `KONTAKT_NUMMERN` | bekannte Nummern, mit Komma getrennt (darf leer sein) |
+| `ANRUF_ZIELE_ERLAUBT` | Nummern, die der Agent anrufen darf (nur Leute, die zugestimmt haben) |
+| `CODEWORT` | ein Wort, mit dem du dich am Telefon als Eigentümer ausweist |
+| `VERWALTUNG_TOKEN` | langes Zufallswort, z. B. `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `BRAIN_SCHLUESSEL_OEFFENTLICH` | erst für S2/S3 (siehe unten), vorerst weglassen |
+| `OEFFENTLICHER_HOST` | erst nach Schritt 7 bekannt, vorerst `noch-offen` |
+
+Tipp: Statt einzeln geht auch `oasis rofl secret import .env` mit einer lokalen
+`.env`-Datei (Vorlage: `.env.beispiel`). Die Datei danach löschen.
+
+Danach:
+
+```shell
+oasis rofl update
+```
+
+## 7. Starten
+
+```shell
+oasis rofl deploy
+oasis rofl machine show
+```
+
+Unter *Proxy* steht eine Adresse wie
+`https://p8080.m123.test-proxy-a.rofl.app`. Den Teil ohne `https://` als
+`OEFFENTLICHER_HOST` setzen und neu starten:
+
+```shell
+echo -n "p8080.m123.test-proxy-a.rofl.app" | oasis rofl secret set OEFFENTLICHER_HOST - --force
+oasis rofl update
+oasis rofl machine restart
+```
+
+Prüfen: `https://<adresse>/gesund` im Browser öffnen. `"fehlt": []` heißt,
+alles ist gesetzt.
+
+## 8. Twilio verbinden
+
+In der Twilio-Konsole bei deiner Nummer unter *Voice → A call comes in*:
+Webhook, `https://<adresse>/twilio/anruf`, Methode `POST`. Speichern.
+
+Jetzt die Twilio-Nummer anrufen. Nami meldet sich, sagt dass sie eine KI ist,
+und nimmt eine Nachricht auf.
+
+## 9. Nachrichten und Messwerte abrufen
+
+```shell
+curl -H "Authorization: Bearer <VERWALTUNG_TOKEN>" https://<adresse>/verwaltung/nachrichten
+curl -H "Authorization: Bearer <VERWALTUNG_TOKEN>" https://<adresse>/verwaltung/latenz
+```
+
+Die Nachrichten liegen verschlüsselt auf der Maschine. Der Schlüssel entsteht in
+der Enklave und ist nur dort bekannt.
+
+## 10. Ausgehender Anruf (nur mit Zustimmung des Angerufenen)
+
+```shell
+curl -X POST -H "Authorization: Bearer <VERWALTUNG_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"ziel": "+49…", "anlass": "Tisch für zwei am Freitag um 19 Uhr reservieren"}' \
+  https://<adresse>/verwaltung/anruf
+```
+
+Nur Nummern aus `ANRUF_ZIELE_ERLAUBT`, höchstens 5 pro Tag.
+
+## Aufräumen
+
+Die Maschine ist für die bezahlte Zeit gemietet. Verlängern mit
+`oasis rofl machine top-up`, anhalten mit `oasis rofl machine stop`
+(wieder starten mit `oasis rofl machine restart`).
+`oasis rofl machine remove` löscht die Maschine samt gespeicherten Nachrichten.
+
+## Wenn etwas nicht geht
+
+- `oasis rofl machine logs` zeigt nur Warnungen und Fehlerarten, nie Gesprächsinhalte
+  (die Logs liegen unverschlüsselt beim Betreiber).
+- Twilio-Fehler 11200: Adresse oder Webhook falsch, oder `OEFFENTLICHER_HOST` passt nicht.
+- Anruf bricht nach 45 Sekunden ab: Die Zeitgrenzen in `compose.yaml`
+  (`timeout_connection`) wurden nicht übernommen, `oasis rofl update` erneut ausführen.
+
+---
+
+# S2 und S3: Brain anbinden
+
+Danach kann Nami für dich (nur nach Codewort) im Brain suchen, und jede
+Nachricht landet zusätzlich als Notiz im Eingang deines privaten Brains, ohne
+Telefonnummern.
+
+So funktioniert es: Auf dem Rechner mit dem Brain läuft die **Brain-Brücke**.
+Sie wählt sich selbst in die Enklave ein (nur ausgehend, keine Portfreigabe im
+Router). Vorher prüft sie auf der Oasis-Chain, dass dort nur dein Code
+freigegeben ist und dass der Tunnel-Schlüssel von einer geprüften Enklave
+stammt. Der Tunnel ist hybrid verschlüsselt (X25519 und ML-KEM-768). Die
+Brücke gibt nur zwei Werkzeuge weiter: `suche` und `notiz_ablegen` (immer in
+den Eingang, nie mit Projekt), und sie entfernt Rufnummern und Mailadressen.
+
+## 1. Brücke einrichten (auf dem Brain-Rechner)
+
+```shell
+pip install ".[bruecke]"
+python -m brain_bruecke schluessel brain-tunnel.key
+```
+
+Die ausgegebene Zeile als Secret setzen und die App aktualisieren:
+
+```shell
+echo -n "<ausgabe>" | oasis rofl secret set BRAIN_SCHLUESSEL_OEFFENTLICH -
+oasis rofl update
+oasis rofl machine restart
+```
+
+Die Datei `brain-tunnel.key` bleibt auf dem Rechner und wird nie geteilt.
+
+## 2. Zugang im Brain anlegen
+
+In `~/.brain/policy.toml` einen eigenen Zugang eintragen (machst du selbst):
+
+```toml
+[zugang.telefon]
+stufen = ["W"]
+```
+
+Nur Stufe W für den Anfang: Alles, was Nami liest, geht an Anthropic und den
+Telefonie-Anbieter. P erst freigeben, wenn sie es wirklich braucht. Einzelne
+Werkzeuge kann ein Zugang im Motor nicht sperren, deshalb lässt die Brücke
+selbst nur `suche` und `notiz_ablegen` durch. Falls der Zugang danach noch
+keine Rechte hat: in der Brain-App verbinden (oder `brain verbinden an --policy`).
+
+## 3. Konfiguration
+
+`brain_bruecke/bruecke.beispiel.toml` nach `bruecke.toml` kopieren und ausfüllen:
+
+- `adresse`: `wss://<adresse aus Schritt 7>/brain/tunnel`
+- `app_id`: steht in `rofl.yaml` (beginnt mit `rofl1`)
+- `erwartete_enclaves`: die Code-Fingerabdrücke aus `rofl.yaml` unter `policy.enclaves`
+- `[motor]`: Pfad zum Brain-Motor eintragen (`<LOCALAPPDATA>` ersetzen)
+
+Prüfen und starten:
+
+```shell
+python -m brain_bruecke pruefen bruecke.toml
+python -m brain_bruecke starten bruecke.toml
+```
+
+`https://<adresse>/gesund` zeigt dann `"brain_verbunden": true`.
+
+Wenn der Rechner aus ist, arbeitet Nami einfach als Mailbox weiter.
