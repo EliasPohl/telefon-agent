@@ -1,0 +1,4 @@
+# Lokaler Richter ueber Ollama (kostenlos). Vorher: ollama serve
+eval:
+  service: ollama
+  model: gemma4:e4b

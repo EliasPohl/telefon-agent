@@ -1,7 +1,7 @@
 """Einstieg: kleiner FastAPI-Server ohne Oberflaeche.
 
 Routen
-  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte)
+  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte) und ob UDP nach aussen geht
   POST /twilio/anruf            Webhook fuer eingehende Anrufe (Signatur wird geprueft)
   WS   /twilio/ws/{token}       Medienkanal, nur mit Einmal-Token (120 s gueltig)
   WS   /brain/tunnel            S2: Tunnel vom Brain (PQ-Handshake, nur der eine Brain-Schluessel)
@@ -62,6 +62,7 @@ class Zustand:
     dienste: object
     latenzbuch: Latenzbuch | None = None
     kostenbuch: Kostenbuch | None = None
+    udp: dict | None = None  # Ergebnis der STUN-Probe, einmal je Start
     tunnel_fp: str = ""
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
     unbekannt_zeiten: dict[str, list[float]] = field(default_factory=dict)
@@ -149,7 +150,12 @@ def app_bauen(z: Zustand) -> FastAPI:
 
     @app.get("/gesund")
     async def gesund():
+        if z.udp is None:
+            from .adapter.stun import udp_probe
+
+            z.udp = await udp_probe()
         return {
+            **z.udp,
             "ok": True,
             "fehlt": k.fehlende_pflichtwerte(),
             "brain_verbunden": z.brain.verbunden(),

@@ -31,6 +31,8 @@ def konfig(**extra):
         eigentuemer_nummern=[EIGEN],
         kontakt_nummern=[KONTAKT],
         codewort="Kartoffelsalat",
+        codewort_gesprochen=True,
+        eigentuemer_pin="4711",
         anruf_ziele_erlaubt=[KONTAKT],
         max_ausgehend_pro_tag=1,
         verwaltung_token="tok",
@@ -87,8 +89,8 @@ class Params:
         self.ergebnis = wert
 
 
-def sitzung(tmp_path, klasse, richtung="eingehend"):
-    k = konfig(datenverzeichnis=str(tmp_path))
+def sitzung(tmp_path, klasse, richtung="eingehend", **extra):
+    k = konfig(datenverzeichnis=str(tmp_path), **extra)
     weitergeleitet = []
 
     async def weiter():
@@ -295,3 +297,81 @@ def test_kosten_route_braucht_token(tmp_path):
     assert c.get("/verwaltung/kosten").status_code == 401
     r = c.get("/verwaltung/kosten", headers={"Authorization": f"Bearer {z.konfig.verwaltung_token}"})
     assert r.status_code == 200 and r.json()["gesamt"] == 0
+
+
+# --- PIN per Telefontasten, Ansage, Latenz je Stufe, UDP-Probe ---------------
+
+def tasten(s, folge):
+    from telefon_agent.kern.gespraech import pin_taste
+
+    return [pin_taste(s, t) for t in folge][-1]
+
+
+def test_pin_hebt_auf_eigentuemer_und_sperrt_nach_zwei_fehlern(tmp_path):
+    s, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
+    assert tasten(s, "12#") == "falsch"
+    assert tasten(s, "9*4711#") == "ok"  # Stern loescht die Eingabe
+    assert s.klasse is Klasse.EIGENTUEMER and s.pin_puffer == ""
+    s2, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
+    assert tasten(s2, "1#") == "falsch"
+    assert tasten(s2, "2#") == "gesperrt"
+    assert tasten(s2, "4711#") == "gesperrt"
+    assert s2.klasse is Klasse.UNBEKANNT
+
+
+def test_ohne_pin_kein_eigentuemer(tmp_path):
+    from telefon_agent.kern.rechte import pin_stimmt
+
+    assert not pin_stimmt("", "") and not pin_stimmt("1234", "") and pin_stimmt("1234", "1234")
+
+
+def test_codewort_nur_hinter_schalter(tmp_path):
+    s, w, _ = sitzung(tmp_path, Klasse.UNBEKANNT, codewort_gesprochen=False)
+    assert "codewort_pruefen" not in w
+    assert "Telefontasten" in systemanweisung(s)
+
+
+def test_ansage_ehrlich_und_mit_ki_hinweis(tmp_path):
+    from telefon_agent.kern.gespraech import ansage
+
+    s, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
+    text = ansage(s)
+    assert "KI-Assistentin" in text and "KI-Diensten verarbeitet" in text
+    assert "nicht aufgezeichnet" not in text
+    s2, _, _ = sitzung(tmp_path, Klasse.ANGERUFENER, richtung="ausgehend")
+    assert ansage(s2) is None
+
+
+def test_latenz_je_stufe(tmp_path):
+    from telefon_agent.kern.latenz import Latenzbuch
+    from telefon_agent.pipeline import stufe_aus_prozessor
+
+    assert stufe_aus_prozessor("DeepgramSTTService#0") == "stt"
+    assert stufe_aus_prozessor("AnthropicLLMService#0") == "llm"
+    assert stufe_aus_prozessor("PocketTTSService#0") == "tts"
+    lb = Latenzbuch(str(tmp_path))
+    lb.anruf_ablegen([900], 800, {"stt": [200, 300], "llm": [500], "tts": [250]})
+    st = lb.auswertung()["stufen"]
+    assert st["stt"] == {"anzahl": 2, "p50_ms": 200, "p95_ms": 300}
+    assert st["llm"]["p50_ms"] == 500
+
+
+def test_stun_antwort_lesen():
+    import struct
+
+    from telefon_agent.adapter.stun import MAGIC, anfrage, antwort_lesen
+
+    tid = bytes(range(12))
+    assert len(anfrage(tid)) == 20
+    ip = struct.unpack("!I", bytes([203, 0, 113, 7]))[0] ^ MAGIC
+    attr = struct.pack("!HHBBH", 0x0020, 8, 0, 1, 0) + struct.pack("!I", ip)
+    antwort = struct.pack("!HHI", 0x0101, len(attr), MAGIC) + tid + attr
+    assert antwort_lesen(antwort, tid) == "203.0.113.7"
+    assert antwort_lesen(antwort, bytes(12)) is None
+
+
+def test_gesund_meldet_udp(tmp_path):
+    c, z = client(tmp_path)
+    z.udp = {"udp_raus": False, "oeffentliche_ip": None}
+    r = c.get("/gesund").json()
+    assert r["udp_raus"] is False and "oeffentliche_ip" in r

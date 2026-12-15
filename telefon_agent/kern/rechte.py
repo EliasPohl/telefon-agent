@@ -1,7 +1,7 @@
 """Rechtetabelle: Werkzeug x Anruferklasse -> ja / nein / nur mit Bestaetigung.
 
 Grundsatz aus dem Bericht: Die Rufnummer allein beweist nichts (sie laesst sich
-faelschen). Wer von der Nummer des Eigentuemers anruft, ist erst nach dem Codewort "Eigentuemer".
+faelschen). Wer von der Nummer des Eigentuemers anruft, ist erst nach der PIN (Telefontasten) "Eigentuemer".
 Unbekannte koennen nur eine Nachricht hinterlassen (ein "Antrag"), nie etwas ausloesen.
 """
 
@@ -12,7 +12,7 @@ from enum import Enum
 
 
 class Klasse(str, Enum):
-    EIGENTUEMER = "eigentuemer"  # Codewort bestaetigt
+    EIGENTUEMER = "eigentuemer"  # PIN bestaetigt
     KONTAKT = "kontakt"  # bekannte Nummer (oder Eigentuemer-Nummer ohne Codewort)
     UNBEKANNT = "unbekannt"
     ANGERUFENER = "angerufener"  # Gegenueber bei einem ausgehenden Anruf
@@ -68,3 +68,9 @@ def codewort_stimmt(gesagt: str, codewort: str) -> bool:
         return "".join(z for z in s.lower() if z.isalnum())
 
     return hmac.compare_digest(norm(gesagt), norm(codewort))
+
+
+def pin_stimmt(eingabe: str, pin: str) -> bool:
+    if not pin or not pin.isdigit():
+        return False  # Ohne gesetzte PIN gibt es keinen Eigentuemer-Zugang per Tasten
+    return hmac.compare_digest(eingabe, pin)

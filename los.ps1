@@ -31,7 +31,7 @@ $regeln = [ordered]@{
     TWILIO_AUTH_TOKEN   = '^[0-9a-fA-F]{32}$'
     TWILIO_NUMMER       = '^\+[0-9]{8,15}$'
     EIGENTUEMER_NUMMERN = '^\+[0-9][0-9 ,+]{7,}$'
-    CODEWORT            = '^.+$'
+    EIGENTUEMER_PIN     = '^[0-9]{4,12}$'
     VERWALTUNG_TOKEN    = '^\S{32,}$'
 }
 $script:w = Read-EnvDatei

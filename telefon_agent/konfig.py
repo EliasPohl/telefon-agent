@@ -36,6 +36,7 @@ class Konfig:
     stt_anbieter: str = "deepgram"  # deepgram | whisper (lokal)
     tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram | qwen3 (Platzhalter)
     deepgram_api_key: str = ""
+    deepgram_host: str = "api.eu.deepgram.com"  # EU-Endpunkt; US: api.deepgram.com
     tts_stimme: str = ""
     tts_referenz_wav: str = ""  # Pfad, fuer pocket/qwen3
 
@@ -47,7 +48,9 @@ class Konfig:
     # Wer ist wer (Nummern im E.164-Format, nur als Secret setzen)
     eigentuemer_nummern: list[str] = field(default_factory=list)
     kontakt_nummern: list[str] = field(default_factory=list)
-    codewort: str = ""
+    eigentuemer_pin: str = ""  # per Telefontasten, nur als Secret setzen
+    codewort: str = ""  # nur Rueckfall, siehe codewort_gesprochen
+    codewort_gesprochen: bool = False  # gesprochenes Codewort laeuft durch STT und LLM
     anruf_ziele_erlaubt: list[str] = field(default_factory=list)
     max_ausgehend_pro_tag: int = 5
 
@@ -77,6 +80,7 @@ class Konfig:
             stt_anbieter=os.getenv("STT_ANBIETER", "deepgram"),
             tts_anbieter=os.getenv("TTS_ANBIETER", "pocket"),
             deepgram_api_key=os.getenv("DEEPGRAM_API_KEY", ""),
+            deepgram_host=os.getenv("DEEPGRAM_HOST", "api.eu.deepgram.com"),
             tts_stimme=os.getenv("TTS_STIMME", ""),
             tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
             twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
@@ -84,7 +88,9 @@ class Konfig:
             twilio_nummer=os.getenv("TWILIO_NUMMER", ""),
             eigentuemer_nummern=_liste("EIGENTUEMER_NUMMERN"),
             kontakt_nummern=_liste("KONTAKT_NUMMERN"),
+            eigentuemer_pin=os.getenv("EIGENTUEMER_PIN", "").strip(),
             codewort=os.getenv("CODEWORT", ""),
+            codewort_gesprochen=os.getenv("CODEWORT_GESPROCHEN", "0") == "1",
             anruf_ziele_erlaubt=_liste("ANRUF_ZIELE_ERLAUBT"),
             max_ausgehend_pro_tag=_zahl("MAX_AUSGEHEND_PRO_TAG", 5),
             verwaltung_token=os.getenv("VERWALTUNG_TOKEN", ""),
