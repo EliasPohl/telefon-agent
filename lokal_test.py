@@ -11,13 +11,15 @@ import time
 import tempfile
 from pathlib import Path
 
+# Stimme fuer den Test; Vergleich mit: set LOKAL_TTS=pocket
+os.environ["TTS_ANBIETER"] = os.environ.get("LOKAL_TTS", "deepgram")
 # .env lokal laden, Werte werden nie ausgegeben
 for zeile in Path(__file__).with_name(".env").read_text(encoding="utf-8").splitlines():
     if "=" in zeile and not zeile.lstrip().startswith("#"):
         name, wert = zeile.split("=", 1)
         os.environ.setdefault(name.strip(), wert.strip())
-os.environ.setdefault("TTS_ANBIETER", "deepgram")  # zum Vergleich: TTS_ANBIETER=pocket
-os.environ.setdefault("TTS_STIMME", "aura-2-viktoria-de")
+if os.environ["TTS_ANBIETER"] == "deepgram":
+    os.environ.setdefault("TTS_STIMME", "aura-2-viktoria-de")
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
