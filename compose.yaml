@@ -16,7 +16,6 @@ services:
       net.oasis.proxy.ports.8080.timeout_rw: 60
       net.oasis.proxy.ports.8080.timeout_connection: 86400
     environment:
-      OEFFENTLICHER_HOST: ${OEFFENTLICHER_HOST}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}

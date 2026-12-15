@@ -257,3 +257,11 @@ def test_latenz_auswertung(tmp_path):
     assert a["anrufe"] == 2 and a["runden"] == 5
     assert a["median_ms"] == 700 and a["p95_ms"] == 1300
     assert a["ziel_erreicht"]
+
+
+def test_host_aus_anfrage_wenn_nicht_gesetzt(tmp_path):
+    c, _ = client(tmp_path, oeffentlicher_host="")
+    daten = {"CallSid": "CA1", "From": FREMD, "To": "+1555"}
+    sig = signatur("geheim", "https://p8080.m9.rofl.app/twilio/anruf", daten)
+    r = c.post("/twilio/anruf", data=daten, headers={"X-Twilio-Signature": sig, "Host": "p8080.m9.rofl.app"})
+    assert r.status_code == 200 and "wss://p8080.m9.rofl.app/twilio/ws/" in r.text

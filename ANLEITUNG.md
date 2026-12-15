@@ -106,7 +106,6 @@ Nötig sind:
 | `CODEWORT` | ein Wort, mit dem du dich am Telefon als Eigentümer ausweist |
 | `VERWALTUNG_TOKEN` | langes Zufallswort, z. B. `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `BRAIN_SCHLUESSEL_OEFFENTLICH` | erst für S2/S3 (siehe unten), vorerst weglassen |
-| `OEFFENTLICHER_HOST` | erst nach Schritt 7 bekannt, vorerst `noch-offen` |
 
 Tipp: Statt einzeln geht auch `oasis rofl secret import .env` mit einer lokalen
 `.env`-Datei (Vorlage: `.env.beispiel`). Die Datei danach löschen.
@@ -125,14 +124,8 @@ oasis rofl machine show
 ```
 
 Unter *Proxy* steht eine Adresse wie
-`https://p8080.m123.test-proxy-a.rofl.app`. Den Teil ohne `https://` als
-`OEFFENTLICHER_HOST` setzen und neu starten:
-
-```shell
-echo -n "p8080.m123.test-proxy-a.rofl.app" | oasis rofl secret set OEFFENTLICHER_HOST - --force
-oasis rofl update
-oasis rofl machine restart
-```
+`https://p8080.m123.test-proxy-a.rofl.app`. Der Agent erkennt seine Adresse
+selbst, ein Neustart ist nicht nötig.
 
 Prüfen: `https://<adresse>/gesund` im Browser öffnen. `"fehlt": []` heißt,
 alles ist gesetzt.
@@ -176,7 +169,7 @@ Die Maschine ist für die bezahlte Zeit gemietet. Verlängern mit
 
 - `oasis rofl machine logs` zeigt nur Warnungen und Fehlerarten, nie Gesprächsinhalte
   (die Logs liegen unverschlüsselt beim Betreiber).
-- Twilio-Fehler 11200: Adresse oder Webhook falsch, oder `OEFFENTLICHER_HOST` passt nicht.
+- Twilio-Fehler 11200: Adresse oder Webhook falsch. Notfalls die Adresse fest als Secret `OEFFENTLICHER_HOST` setzen.
 - Anruf bricht nach 45 Sekunden ab: Die Zeitgrenzen in `compose.yaml`
   (`timeout_connection`) wurden nicht übernommen, `oasis rofl update` erneut ausführen.
 

@@ -23,7 +23,8 @@ def _zahl(name: str, standard: int) -> int:
 
 @dataclass(frozen=True)
 class Konfig:
-    # Oeffentliche Adresse des Containers hinter dem ROFL-Proxy, z. B. p8080.m123.test-proxy-b.rofl.app
+    # Oeffentliche Adresse hinter dem ROFL-Proxy, z. B. p8080.m123.test-proxy-b.rofl.app.
+    # Optional: leer = aus dem Host-Header der Anfrage.
     oeffentlicher_host: str = ""
     port: int = 8080
 
@@ -102,8 +103,6 @@ class Konfig:
             fehlt.append("ANTHROPIC_API_KEY")
         if not self.twilio_auth_token:
             fehlt.append("TWILIO_AUTH_TOKEN")
-        if not self.oeffentlicher_host:
-            fehlt.append("OEFFENTLICHER_HOST")
         if self.stt_anbieter == "deepgram" and not self.deepgram_api_key:
             fehlt.append("DEEPGRAM_API_KEY")
         if not self.verwaltung_token:

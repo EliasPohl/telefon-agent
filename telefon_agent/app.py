@@ -132,8 +132,16 @@ def app_bauen(z: Zustand) -> FastAPI:
         if not k.verwaltung_token or not authorization or not hmac.compare_digest(authorization, erwartet):
             raise HTTPException(status_code=401)
 
-    def ws_url(token: str) -> str:
-        return f"wss://{k.oeffentlicher_host}/twilio/ws/{token}"
+    def host(request: Request) -> str:
+        # Fest gesetzt, sonst die Adresse, unter der der ROFL-Proxy uns erreicht hat.
+        # Faelschen bringt nichts: Twilio-Signatur und Verwaltungs-Token haengen nicht am Host.
+        if k.oeffentlicher_host:
+            return k.oeffentlicher_host
+        roh = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+        return roh.split(",")[0].strip()
+
+    def ws_url(request: Request, token: str) -> str:
+        return f"wss://{host(request)}/twilio/ws/{token}"
 
     @app.get("/gesund")
     async def gesund():
@@ -154,7 +162,7 @@ def app_bauen(z: Zustand) -> FastAPI:
     @app.post("/twilio/anruf")
     async def eingehend(request: Request, x_twilio_signature: str = Header(default="")):
         form = {key: str(wert) for key, wert in (await request.form()).items()}
-        url = f"https://{k.oeffentlicher_host}/twilio/anruf"
+        url = f"https://{host(request)}/twilio/anruf"
         if not signatur_gueltig(k.twilio_auth_token, url, form, x_twilio_signature):
             raise HTTPException(status_code=403)
         von = nummer_normal(form.get("From", ""))
@@ -166,7 +174,7 @@ def app_bauen(z: Zustand) -> FastAPI:
             xml = twiml_ansage(f"{k.eigentuemer_name} ist gerade nicht erreichbar. Bitte versuchen Sie es spaeter.")
             return Response(xml, media_type="application/xml")
         info = Anrufinfo(anruf_id=form.get("CallSid", ""), von=von, an=form.get("To", ""), richtung="eingehend")
-        xml = z.telefonie.anruf_antwort({"richtung": "eingehend"}, ws_url(z.token_neu(info)))
+        xml = z.telefonie.anruf_antwort({"richtung": "eingehend"}, ws_url(request, z.token_neu(info)))
         return Response(xml, media_type="application/xml")
 
     @app.websocket("/twilio/ws/{token}")
@@ -210,7 +218,7 @@ def app_bauen(z: Zustand) -> FastAPI:
                 logger.exception(fehler)
 
     @app.post("/verwaltung/anruf")
-    async def ausgehend(auftrag: AusgehenderAnruf, authorization: str | None = Header(default=None)):
+    async def ausgehend(request: Request, auftrag: AusgehenderAnruf, authorization: str | None = Header(default=None)):
         verwaltung_pruefen(authorization)
         ziel = nummer_normal(auftrag.ziel)
         erlaubt = {nummer_normal(n) for n in k.anruf_ziele_erlaubt}
@@ -219,7 +227,7 @@ def app_bauen(z: Zustand) -> FastAPI:
         if not z.ausgehend_erlaubt():
             raise HTTPException(status_code=429, detail="Tageslimit erreicht")
         info = Anrufinfo(anruf_id="", von=k.twilio_nummer, an=ziel, richtung="ausgehend", anlass=auftrag.anlass[:300])
-        sid = await z.telefonie.anruf_starten(ziel, ws_url(z.token_neu(info)), info.anlass)
+        sid = await z.telefonie.anruf_starten(ziel, ws_url(request, z.token_neu(info)), info.anlass)
         return {"ok": True, "anruf": sid}
 
     @app.get("/verwaltung/nachrichten")
