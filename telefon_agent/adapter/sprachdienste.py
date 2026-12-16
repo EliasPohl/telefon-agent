@@ -37,7 +37,7 @@ class Sprachdienste:
             settings=AnthropicLLMService.Settings(
                 model=self.k.modell,
                 system_instruction=systemanweisung,
-                max_tokens=300,
+                max_tokens=1024,  # Haiku 5.5 denkt immer mit; 300 reichte bei langen Kontexten nicht fuer Denken plus Antwort
                 effort="low",  # kurze Antwortzeit; Haiku 5.5 steht sonst auf "medium"
                 enable_prompt_caching=True,
             ),

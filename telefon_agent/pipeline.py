@@ -22,6 +22,7 @@ from .kern.gespraech import (
     begruessung,
     pin_taste,
     systemanweisung,
+    systemhinweis,
     werkzeuge,
 )
 from .kern.rechte import Klasse
@@ -60,16 +61,34 @@ def stufe_aus_prozessor(name: str) -> str | None:
 
 
 def ausgabe_filter(sitzung: Sitzung):
-    """Prueft jeden Satz von Claude, bevor ihn die Stimme spricht (siehe kern/schutz.py). Loggt nur den Grund."""
-    from pipecat.frames.frames import InterruptionFrame, LLMFullResponseEndFrame, LLMTextFrame
+    """Prueft jeden Satz von Claude, bevor ihn die Stimme spricht (siehe kern/schutz.py). Loggt nur den Grund.
+
+    Geprueft durchgelassener Text geht als dieselben Frames weiter (ein TTS-Kontext je Antwort, keine
+    doppelten RTVI-Meldungen). Nach einem gesperrten Satz verstummt der Rest der Antwort.
+    shortcut: RTVI-Clients (Browser-Test) sehen den Rohtext des LLM; am Telefon gibt es keinen solchen Client."""
+    import re
+
+    from pipecat.frames.frames import (
+        InterruptionFrame,
+        LLMFullResponseEndFrame,
+        LLMFullResponseStartFrame,
+        LLMTextFrame,
+    )
     from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
     class Ausgabefilter(FrameProcessor):
         def __init__(self):
             super().__init__()
-            self.puffer = ""
+            self._leeren()
 
-        async def _satz(self, satz: str, direction) -> None:
+        def _leeren(self):
+            self.frames: list = []  # gehaltene Original-Frames
+            self.text = ""  # ihr Text, aneinandergehaengt (seit Antwortbeginn)
+            self.ok = 0  # bis hier geprueft und unbedenklich
+            self.gesendet = 0  # bis hier weitergegeben
+            self.gesperrt = False
+
+        def _schlecht(self, satz: str) -> bool:
             grund = ausgabe_pruefen(
                 satz,
                 systemprompt=systemanweisung(sitzung),
@@ -78,21 +97,43 @@ def ausgabe_filter(sitzung: Sitzung):
             )
             if grund:
                 logger.warning(f"Ausgabefilter hat einen Satz ersetzt: {grund}")
-                satz = ERSATZ
-            await self.push_frame(LLMTextFrame(satz + " "), direction)
+            return bool(grund)
+
+        async def _pruefen(self, direction, ende: bool = False) -> None:
+            rest, start, schlecht_ab = self.text[self.ok :], 0, None
+            grenzen = [m for m in re.finditer(r"(?<=[.!?\n])\s+", rest)]
+            if ende:
+                grenzen.append(re.search(r"$", rest))
+            for m in grenzen:
+                if rest[start : m.start()].strip() and self._schlecht(rest[start : m.start()]):
+                    schlecht_ab = self.ok + start
+                    break
+                start = m.end()
+            if schlecht_ab is not None:
+                await self.push_frame(LLMTextFrame(self.text[self.gesendet : schlecht_ab] + ERSATZ + " "), direction)
+                self.frames.clear()
+                self.gesperrt = True
+                return
+            self.ok += start
+            while self.frames and self.gesendet + len(self.frames[0].text) <= self.ok:
+                f = self.frames.pop(0)
+                self.gesendet += len(f.text)
+                await self.push_frame(f, direction)
 
         async def process_frame(self, frame, direction):
             await super().process_frame(frame, direction)
             if isinstance(frame, LLMTextFrame) and direction == FrameDirection.DOWNSTREAM:
-                fertig, self.puffer = saetze_abtrennen(self.puffer + frame.text)
-                for satz in fertig:
-                    await self._satz(satz, direction)
+                if not self.gesperrt:
+                    self.frames.append(frame)
+                    self.text += frame.text
+                    await self._pruefen(direction)
                 return
-            if isinstance(frame, InterruptionFrame):
-                self.puffer = ""
-            elif isinstance(frame, LLMFullResponseEndFrame) and self.puffer.strip():
-                rest, self.puffer = self.puffer, ""
-                await self._satz(rest.strip(), direction)
+            if isinstance(frame, (InterruptionFrame, LLMFullResponseStartFrame)):
+                self._leeren()
+            elif isinstance(frame, LLMFullResponseEndFrame):
+                if not self.gesperrt:
+                    await self._pruefen(direction, ende=True)
+                self._leeren()
             await self.push_frame(frame, direction)
 
     return Ausgabefilter()
@@ -184,8 +225,13 @@ async def gespraech_fuehren(
     worker: PipelineWorker
 
     async def pin_ergebnis(ergebnis: str) -> None:
-        kontext.add_message({"role": "developer", "content": PIN_HINWEIS[ergebnis]})
-        await worker.queue_frames([LLMRunFrame()])
+        from pipecat.frames.frames import LLMUpdateSettingsFrame
+        from pipecat.services.settings import LLMSettings
+
+        kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, PIN_HINWEIS[ergebnis])})
+        # Systemprompt neu, damit er zur Klasse passt (sonst steht dort weiter "unbekannter Anrufer")
+        neu = LLMUpdateSettingsFrame(delta=LLMSettings(system_instruction=systemanweisung(sitzung)))
+        await worker.queue_frames([neu, LLMRunFrame()])
 
     pipeline = Pipeline(
         [
@@ -243,7 +289,7 @@ async def gespraech_fuehren(
     async def verbunden(_transport, _client):
         text = ansage(sitzung)
         if text is None:
-            kontext.add_message({"role": "developer", "content": begruessung(sitzung)})
+            kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, begruessung(sitzung))})
             await worker.queue_frames([LLMRunFrame()])
             return
         # Feste Begruessung ohne LLM-Runde; als Audio aus dem Cache, sonst direkt ueber die TTS

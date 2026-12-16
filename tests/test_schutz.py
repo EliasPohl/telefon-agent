@@ -56,4 +56,9 @@ def test_filter_in_der_pipeline(monkeypatch):
               LLMFullResponseEndFrame()]
     unten, _ = asyncio.run(run_test(ausgabe_filter(S()), frames_to_send=frames))
     texte = [f.text for f in unten if isinstance(f, LLMTextFrame)]
-    assert texte == ["Gern. ", ERSATZ + " ", "Tschuess "]
+    assert texte == ["Gern. " + ERSATZ + " "]  # der Rest der Antwort verstummt
+
+    # Unbedenkliches geht als dieselben Frames weiter (ein TTS-Kontext, keine doppelten Meldungen)
+    sauber = [LLMTextFrame("Hallo. Wie "), LLMTextFrame("geht es "), LLMTextFrame("Ihnen?")]
+    unten, _ = asyncio.run(run_test(ausgabe_filter(S()), frames_to_send=[LLMFullResponseStartFrame(), *sauber, LLMFullResponseEndFrame()]))
+    assert [f for f in unten if isinstance(f, LLMTextFrame)] == sauber
