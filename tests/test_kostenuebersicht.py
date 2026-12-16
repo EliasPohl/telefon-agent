@@ -56,16 +56,18 @@ def test_anbieter_werte_werden_richtig_gelesen():
 def test_fehler_und_fehlende_schluessel_ohne_geheimnisse():
     netz = falsches_netz({"https://api.anthropic.com": Abruffehler("HTTP 401")})
     w = alle_abrufen(ZUGAENGE, JETZT, netz)
-    assert w["anthropic"] == {"quelle": "fehler", "abgerufen": w["anthropic"]["abgerufen"], "fehler": "HTTP 401"}
+    assert w["anthropic"]["quelle"] == "fehler" and w["anthropic"]["fehler"] == "HTTP 401"
+    assert "Admin" in w["anthropic"]["hinweis"]
     assert GEHEIM not in str(w) and "sk_live_x" not in str(w)
     leer = alle_abrufen(Zugaenge(), JETZT, netz)
     assert all(v["quelle"] == "nicht_eingerichtet" for v in leer.values())
 
 
-def test_normaler_api_schluessel_fragt_keine_kosten_ab():
-    assert Zugaenge.aus_umgebung({"ANTHROPIC_API_KEY": "sk-ant-api03-x"}).anthropic_schluessel == ""
-    assert Zugaenge.aus_umgebung({"ANTHROPIC_API_KEY": "sk-ant-usr-x"}).anthropic_schluessel == "sk-ant-usr-x"
-    assert Zugaenge.aus_umgebung({"ANTHROPIC_API_KEY": "sk-ant-api03-x", "ANTHROPIC_ADMIN_KEY": "sk-ant-admin01-y"}).anthropic_schluessel.startswith("sk-ant-admin")
+def test_nur_admin_schluessel_fragt_claude_kosten_ab():
+    assert Zugaenge.aus_umgebung({"ANTHROPIC_API_KEY": "sk-ant-usr-x"}).anthropic_schluessel == ""
+    assert Zugaenge.aus_umgebung({"ANTHROPIC_ADMIN_KEY": "sk-ant-admin01-y"}).anthropic_schluessel == "sk-ant-admin01-y"
+    z = Zugaenge.aus_umgebung({"DEEPGRAM_API_KEY": "a", "DEEPGRAM_ABRECHNUNG_KEY": "b"})
+    assert z.deepgram_schluessel == "b"
 
 
 def test_teilkosten_landen_beim_richtigen_dienst():

@@ -4,7 +4,7 @@ Nur lesende Aufrufe, nur Betraege. Schluessel kommen aus der Umgebung und tauche
 Ergebnissen, Fehlern oder Logs auf. Jeder Anbieter ist optional: fehlt ein Schluessel,
 steht im Ergebnis "nicht_eingerichtet", scheitert ein Aufruf, nur der HTTP-Status.
 
-  Claude API   GET /v1/organizations/cost_report        (Admin- oder persoenlicher Schluessel)
+  Claude API   GET /v1/organizations/cost_report        (nur Admin-Schluessel)
   Deepgram     GET /v1/projects, /v1/projects/{id}/balances
   Twilio       GET /2010-04-01/Accounts/{sid}/Balance.json, Usage/Records/ThisMonth.json
   ThunderPhone GET /v1/billing                          (sk_live_-Schluessel, nur lesen)
@@ -29,7 +29,7 @@ KENNUNG = "telefon-agent-kosten/1.0"
 
 @dataclass(frozen=True)
 class Zugaenge:
-    anthropic_schluessel: str = ""  # Admin-Schluessel; sonst der persoenliche (sk-ant-usr...)
+    anthropic_schluessel: str = ""  # nur Admin-Schluessel (sk-ant-admin01-...)
     anthropic_guthaben: str = ""  # optional "72.00@2026-12-15": Stand laut Konsole und Datum
     deepgram_schluessel: str = ""
     deepgram_projekt: str = ""  # optional, sonst das erste Projekt des Schluessels
@@ -42,14 +42,13 @@ class Zugaenge:
     @classmethod
     def aus_umgebung(cls, env: dict | None = None) -> "Zugaenge":
         e = os.environ if env is None else env
-        api = e.get("ANTHROPIC_API_KEY", "")
-        admin = e.get("ANTHROPIC_ADMIN_KEY", "")
-        # Normale Arbeitsschluessel (sk-ant-api...) duerfen die Kostenabfrage nicht; persoenliche schon.
-        anthropic = admin or (api if api.startswith("sk-ant-usr") else "")
+        # Nur Admin-Schluessel duerfen den Kostenbericht lesen (persoenlicher sk-ant-usr... gab am 16.12. HTTP 401).
+        anthropic = e.get("ANTHROPIC_ADMIN_KEY", "")
         return cls(
             anthropic_schluessel=anthropic,
             anthropic_guthaben=e.get("ANTHROPIC_GUTHABEN", ""),
-            deepgram_schluessel=e.get("DEEPGRAM_API_KEY", ""),
+            # Eigener Schluessel mit Admin-Rolle nur fuers Guthaben; sonst der normale.
+            deepgram_schluessel=e.get("DEEPGRAM_ABRECHNUNG_KEY", "") or e.get("DEEPGRAM_API_KEY", ""),
             deepgram_projekt=e.get("DEEPGRAM_PROJEKT", ""),
             twilio_sid=e.get("TWILIO_ACCOUNT_SID", ""),
             twilio_token=e.get("TWILIO_AUTH_TOKEN", ""),
@@ -74,6 +73,23 @@ def _holen(url: str, kopf: dict) -> dict:
         raise Abruffehler(type(f).__name__) from None
     except ValueError:
         raise Abruffehler("keine JSON-Antwort") from None
+
+
+# Was bei fehlender Berechtigung zu tun ist (401/403 = Schluessel darf die Abrechnung nicht lesen).
+RECHTE_HINWEIS = {
+    "anthropic": "Braucht einen Admin-Schluessel (ANTHROPIC_ADMIN_KEY, Console -> Settings -> Admin keys; "
+                 "dafuer muss das Konto eine Organisation sein).",
+    "deepgram": "Braucht einen Deepgram-Schluessel mit Rolle Admin oder Owner (DEEPGRAM_ABRECHNUNG_KEY), "
+                "der normale Schluessel darf das Guthaben nicht lesen.",
+    "twilio": "Account SID und Auth Token pruefen.",
+    "thunderphone": "THUNDERPHONE_API_KEY (sk_live_...) pruefen.",
+}
+
+
+def _fehler(dienst: str, f: Exception) -> dict:
+    text = str(f)
+    hinweis = RECHTE_HINWEIS.get(dienst) if text in ("HTTP 401", "HTTP 403") else None
+    return _ergebnis("fehler", fehler=text, hinweis=hinweis)
 
 
 def _ergebnis(quelle: str, **werte) -> dict:
@@ -123,7 +139,7 @@ def guthaben_stand(text: str) -> tuple[float, datetime] | None:
 
 def anthropic(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
     if not z.anthropic_schluessel:
-        return _ergebnis("nicht_eingerichtet", hinweis="ANTHROPIC_ADMIN_KEY fehlt; es zaehlen nur die eigenen Gespraeche.")
+        return _ergebnis("nicht_eingerichtet", hinweis="Ohne ANTHROPIC_ADMIN_KEY zaehlen nur die eigenen Gespraeche. " + RECHTE_HINWEIS["anthropic"])
     try:
         monat = anthropic_kosten_seit(z.anthropic_schluessel, _monatsanfang(jetzt), jetzt, holen)
         rest = None
@@ -133,7 +149,7 @@ def anthropic(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
         return _ergebnis("api", waehrung="USD", monat=monat, guthaben=rest,
                          hinweis="Kosten des ganzen Kontos (auch Jarvis), der laufende Tag fehlt noch.")
     except Abruffehler as f:
-        return _ergebnis("fehler", fehler=str(f))
+        return _fehler("anthropic", f)
 
 
 # --- Deepgram -------------------------------------------------------------------
@@ -154,7 +170,7 @@ def deepgram(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
         return _ergebnis("api", waehrung="USD", guthaben=round(rest, 4),
                          hinweis="Guthaben = verbleibendes Start-/Gratisguthaben.")
     except Abruffehler as f:
-        return _ergebnis("fehler", fehler=str(f))
+        return _fehler("deepgram", f)
 
 
 # --- Twilio ---------------------------------------------------------------------
@@ -170,7 +186,7 @@ def twilio(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
         monat = round(sum(float(r.get("price") or 0) for r in u), 4)
         return _ergebnis("api", waehrung=(b.get("currency") or "USD").upper(), guthaben=float(b.get("balance") or 0), monat=monat)
     except Abruffehler as f:
-        return _ergebnis("fehler", fehler=str(f))
+        return _fehler("twilio", f)
 
 
 # --- ThunderPhone -----------------------------------------------------------------
@@ -190,7 +206,7 @@ def thunderphone(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
             monat=round((d.get("month_spend_cents") or 0) / 100, 2),
         )
     except Abruffehler as f:
-        return _ergebnis("fehler", fehler=str(f))
+        return _fehler("thunderphone", f)
 
 
 ABRUFE = {"anthropic": anthropic, "deepgram": deepgram, "twilio": twilio, "thunderphone": thunderphone}

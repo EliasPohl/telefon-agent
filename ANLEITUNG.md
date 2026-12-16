@@ -274,7 +274,8 @@ Optionale Schlüssel in `.env` (nur lesen):
 
 | Variable | Wofür | Woher |
 |---|---|---|
-| `ANTHROPIC_ADMIN_KEY` | Claude-Kosten des Kontos (Cost API). Ein persönlicher Schlüssel `sk-ant-usr…` in `ANTHROPIC_API_KEY` reicht auch | Console → Settings → Admin keys |
+| `ANTHROPIC_ADMIN_KEY` | Claude-Kosten des Kontos (Cost API). Nur Admin-Schlüssel, der persönliche `sk-ant-usr…` bekommt 401; das Konto muss dafür eine Organisation sein | Console → Settings → Admin keys |
+| `DEEPGRAM_ABRECHNUNG_KEY` | Deepgram-Restguthaben. Braucht Rolle Admin oder Owner, der normale Schlüssel bekommt 403 | Console → API Keys → Rolle Admin |
 | `ANTHROPIC_GUTHABEN` | Restguthaben schätzen, z. B. `72.00@2026-12-15` (Stand laut Console und Datum) | Console → Billing |
 | `DEEPGRAM_PROJEKT` | nur falls der Schlüssel mehrere Projekte sieht | Console → Projekt-ID |
 | `THUNDERPHONE_API_KEY` | Guthaben und Test-Guthaben der alten Nami (`sk_live_…`) | ThunderPhone → API Keys |
