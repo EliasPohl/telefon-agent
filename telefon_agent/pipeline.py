@@ -7,13 +7,25 @@ Es werden keine Gespraechsinhalte geloggt, nur Zahlen.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket
 from loguru import logger
 
-from .kern.gespraech import PIN_HINWEIS, Sitzung, ansage, begruessung, pin_taste, systemanweisung, werkzeuge
+from .kern.gespraech import (
+    MAX_SEKUNDEN_UNBEKANNT,
+    PIN_HINWEIS,
+    Sitzung,
+    ansage,
+    begruessung,
+    pin_taste,
+    systemanweisung,
+    werkzeuge,
+)
+from .kern.rechte import Klasse
+from .kern.schutz import ERSATZ, ausgabe_pruefen, saetze_abtrennen
 from .kern.kosten import Mengen
 from .ports import Sprachdienste
 
@@ -45,6 +57,45 @@ def stufe_aus_prozessor(name: str) -> str | None:
         if stufe in name:
             return stufe.lower()
     return None
+
+
+def ausgabe_filter(sitzung: Sitzung):
+    """Prueft jeden Satz von Claude, bevor ihn die Stimme spricht (siehe kern/schutz.py). Loggt nur den Grund."""
+    from pipecat.frames.frames import InterruptionFrame, LLMFullResponseEndFrame, LLMTextFrame
+    from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+
+    class Ausgabefilter(FrameProcessor):
+        def __init__(self):
+            super().__init__()
+            self.puffer = ""
+
+        async def _satz(self, satz: str, direction) -> None:
+            grund = ausgabe_pruefen(
+                satz,
+                systemprompt=systemanweisung(sitzung),
+                kanarie=sitzung.kanarie,
+                eigentuemer=sitzung.klasse is Klasse.EIGENTUEMER,
+            )
+            if grund:
+                logger.warning(f"Ausgabefilter hat einen Satz ersetzt: {grund}")
+                satz = ERSATZ
+            await self.push_frame(LLMTextFrame(satz + " "), direction)
+
+        async def process_frame(self, frame, direction):
+            await super().process_frame(frame, direction)
+            if isinstance(frame, LLMTextFrame) and direction == FrameDirection.DOWNSTREAM:
+                fertig, self.puffer = saetze_abtrennen(self.puffer + frame.text)
+                for satz in fertig:
+                    await self._satz(satz, direction)
+                return
+            if isinstance(frame, InterruptionFrame):
+                self.puffer = ""
+            elif isinstance(frame, LLMFullResponseEndFrame) and self.puffer.strip():
+                rest, self.puffer = self.puffer, ""
+                await self._satz(rest.strip(), direction)
+            await self.push_frame(frame, direction)
+
+    return Ausgabefilter()
 
 
 def mess_beobachter(m: Messwerte):
@@ -143,6 +194,7 @@ async def gespraech_fuehren(
             dienste.stt(),
             nutzer,
             dienste.llm(systemanweisung(sitzung)),
+            ausgabe_filter(sitzung),
             dienste.tts(),
             transport.output(),
             assistent,
@@ -207,7 +259,21 @@ async def gespraech_fuehren(
     async def getrennt(_transport, _client):
         await runner.cancel()
 
-    await runner.run()
+    async def waechter() -> None:
+        # Unbekannte duerfen nicht beliebig lange ausfragen; nach gueltiger PIN gilt das nicht mehr
+        await asyncio.sleep(MAX_SEKUNDEN_UNBEKANNT)
+        if sitzung.klasse is Klasse.UNBEKANNT:
+            logger.info("Gespraech mit Unbekanntem nach Hoechstdauer beendet")
+            await worker.queue_frames(
+                [TTSSpeakFrame("Ich muss jetzt leider auflegen. Ich richte aus, dass Sie angerufen haben. Tschuess!")]
+            )
+            await beenden()
+
+    aufpasser = asyncio.create_task(waechter())
+    try:
+        await runner.run()
+    finally:
+        aufpasser.cancel()
     return m
 
 

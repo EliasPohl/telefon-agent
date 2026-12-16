@@ -222,7 +222,8 @@ def test_verwaltung(tmp_path):
     c, _ = client(tmp_path)
     assert c.get("/verwaltung/nachrichten").status_code == 401
     assert c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer falsch"}).status_code == 401
-    assert c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer tok"}).json() == {"nachrichten": []}
+    antwort = c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer tok"}).json()
+    assert antwort["nachrichten"] == [] and antwort["vertrauen"] == "unvertrauenswuerdig"
     r = c.post("/verwaltung/anruf", json={"ziel": FREMD, "anlass": "x"}, headers={"Authorization": "Bearer tok"})
     assert r.status_code == 403
 

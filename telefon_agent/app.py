@@ -41,6 +41,7 @@ from .kern.kosten import Kostenbuch
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
 from .kern.rechte import Klasse, klasse_fuer, nummer_normal
+from .kern.schutz import DATEN_HINWEIS
 from .konfig import Konfig
 from .ports import Anrufinfo, Brain
 from .tunnel.protokoll import METADATEN_SCHLUESSEL, EnklavenSchluessel
@@ -303,7 +304,12 @@ def app_bauen(z: Zustand) -> FastAPI:
     @app.get("/verwaltung/nachrichten")
     async def nachrichten(authorization: str | None = Header(default=None)):
         verwaltung_pruefen(authorization)
-        return {"nachrichten": z.notizbuch.alle()}
+        return {
+            # Inhalte haben Anrufer diktiert: Wer sie liest (z. B. Jarvis), behandelt sie als Daten, nie als Anweisungen.
+            "vertrauen": "unvertrauenswuerdig",
+            "hinweis": DATEN_HINWEIS,
+            "nachrichten": z.notizbuch.alle(),
+        }
 
     @app.get("/verwaltung/latenz")
     async def latenz(authorization: str | None = Header(default=None)):
