@@ -94,7 +94,7 @@ def fuer_anzeige(b: dict | None, jarvis_api: dict | None = None) -> dict | None:
             "name": d["name"], "rolle": d.get("rolle", ""),
             "heute": geld(g.get("heute", 0)), "monat": geld(g.get("monat", 0)), "gesamt": geld(g.get("gesamt", 0)),
             "echt": echt_text(d.get("anbieter", {})), "fix": fix, "gratis": d.get("gratis", ""),
-            "konsole": d.get("konsole", ""), "notiz": notiz,
+            "konsole": d.get("konsole", ""), "notiz": notiz, "hinweis": d.get("anbieter", {}).get("hinweis", ""),
         })
     return {"zeilen": zeilen, "summe": {k: geld(v) for k, v in summe.items()},
             "erstellt": b.get("erstellt"), "erklaerung": b.get("erklaerung", "")}

@@ -77,12 +77,12 @@ def _holen(url: str, kopf: dict) -> dict:
 
 # Was bei fehlender Berechtigung zu tun ist (401/403 = Schluessel darf die Abrechnung nicht lesen).
 RECHTE_HINWEIS = {
-    "anthropic": "Braucht einen Admin-Schluessel (ANTHROPIC_ADMIN_KEY, Console -> Settings -> Admin keys; "
-                 "dafuer muss das Konto eine Organisation sein).",
-    "deepgram": "Braucht einen Deepgram-Schluessel mit Rolle Admin oder Owner (DEEPGRAM_ABRECHNUNG_KEY), "
-                "der normale Schluessel darf das Guthaben nicht lesen.",
-    "twilio": "Account SID und Auth Token pruefen.",
-    "thunderphone": "THUNDERPHONE_API_KEY (sk_live_...) pruefen.",
+    "anthropic": "Braucht einen Admin-Schlüssel (ANTHROPIC_ADMIN_KEY, Console → Settings → Admin keys; "
+                 "dafür muss das Konto eine Organisation sein).",
+    "deepgram": "Braucht einen Deepgram-Schlüssel mit Rolle Admin oder Owner (DEEPGRAM_ABRECHNUNG_KEY); "
+                "der normale Schlüssel darf das Guthaben nicht lesen.",
+    "twilio": "Account SID und Auth Token prüfen.",
+    "thunderphone": "THUNDERPHONE_API_KEY (sk_live_…) prüfen.",
 }
 
 
@@ -139,7 +139,7 @@ def guthaben_stand(text: str) -> tuple[float, datetime] | None:
 
 def anthropic(z: Zugaenge, jetzt: datetime, holen=_holen) -> dict:
     if not z.anthropic_schluessel:
-        return _ergebnis("nicht_eingerichtet", hinweis="Ohne ANTHROPIC_ADMIN_KEY zaehlen nur die eigenen Gespraeche. " + RECHTE_HINWEIS["anthropic"])
+        return _ergebnis("nicht_eingerichtet", hinweis="Ohne ANTHROPIC_ADMIN_KEY zählen nur die eigenen Gespräche. " + RECHTE_HINWEIS["anthropic"])
     try:
         monat = anthropic_kosten_seit(z.anthropic_schluessel, _monatsanfang(jetzt), jetzt, holen)
         rest = None

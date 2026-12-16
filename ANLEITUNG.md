@@ -268,7 +268,7 @@ dazu feste Gebühren. Nur Beträge, keine Gesprächsinhalte, keine Schlüssel.
 - Kommandozeile: `.venv\Scripts\python.exe -m telefon_agent.kostenbericht` (liest `.env` und `lokal-daten\`)
 - Laufender Agent: `GET /verwaltung/kosten/dienste` mit `Authorization: Bearer <VERWALTUNG_TOKEN>`
   (`?frisch=true` fragt die Anbieter sofort neu, sonst höchstens alle 10 Minuten)
-- Nami-Dashboard: `werkzeuge/jarvis_kosten_dienste.py` nach `jarvis\kosten_dienste.py` kopieren (Kostenkarte „Je Dienst“)
+- Nami-Dashboard: ``python werkzeuge\jarvis_kosten_einbau.py C:\Brain\nami\jarvis-code` (Kostenkarte „Je Dienst“, legt .alt-kosten-Sicherungen an)
 
 Optionale Schlüssel in `.env` (nur lesen):
 
