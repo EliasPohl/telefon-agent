@@ -49,6 +49,7 @@ class Konfig:
     sip_nummer: str = ""  # eigene Rufnummer, nur fuer die Anzeige als Absender
     sip_stun: str = ""  # z. B. stun.anbieter.de:3478; leer = ohne STUN (nur ohne NAT)
     sip_transport: str = "udp"  # udp | tcp | tls
+    sip_srtp: bool = False  # SIP_SRTP=pflicht: jeder Anruf verschluesselt (SRTP), nur zusammen mit TLS sinnvoll
 
     # Twilio (Media Streams ueber WebSocket), nur bei TELEFONIE_ANBIETER=twilio
     twilio_account_sid: str = ""
@@ -101,6 +102,7 @@ class Konfig:
             sip_nummer=os.getenv("SIP_NUMMER", "").strip(),
             sip_stun=os.getenv("SIP_STUN", "").strip(),
             sip_transport=os.getenv("SIP_TRANSPORT", "udp").strip().lower() or "udp",
+            sip_srtp=os.getenv("SIP_SRTP", "").strip().lower() in ("pflicht", "ja", "1", "srtp"),
             twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
             twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
             twilio_nummer=os.getenv("TWILIO_NUMMER", ""),

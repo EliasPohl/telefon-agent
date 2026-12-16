@@ -60,6 +60,7 @@ class SipTelefonie:
             domain=self.domain,
             password=self.k.sip_passwort,
             transport=self.k.sip_transport,
+            media_encryption="srtp" if self.k.sip_srtp else "none",  # SRTP-Schluessel (SDES) nur ueber TLS privat
             dtmf_mode="rtpevent",  # RFC 4733, damit die PIN ueber Tasten ankommt
             extra_params=stun_parameter(self.k.sip_stun) or None,
             rtp_timeout=30,  # kein Ton mehr = aufgelegt, auch wenn das BYE verloren geht

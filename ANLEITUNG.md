@@ -128,6 +128,7 @@ Nötig sind:
 | `SIP_NUMMER` | Rufnummer des SIP-Kontos, Format `+49…` |
 | `SIP_STUN` | STUN-Server des Anbieters, z. B. `stun.anbieter.de:3478` (darf leer sein) |
 | `SIP_TRANSPORT` | `udp` (Standard), `tcp` oder `tls` |
+| `SIP_SRTP` | `pflicht`: jeder Anruf verschlüsselt (SRTP), nur zusammen mit `tls`; leer = aus |
 | `TWILIO_ACCOUNT_SID` | nur für Twilio: beginnt mit `AC…` |
 | `TWILIO_AUTH_TOKEN` | nur für Twilio: Auth Token |
 | `TWILIO_NUMMER` | nur für Twilio: deine Twilio-Nummer, Format `+1…` |
@@ -166,7 +167,17 @@ alles ist gesetzt.
 
 ## 8. Telefon verbinden
 
-**SIP (Standard):** Nichts weiter zu tun. Nami meldet sich mit den
+**SIP (Standard):** Nichts weiter zu tun.
+
+Beispiel dus.net (öffentliche Werte, Zugangsdaten trägst du selbst ein):
+
+| Variante | `SIP_SERVER` | `SIP_PORT` | `SIP_TRANSPORT` | `SIP_SRTP` | `SIP_STUN` |
+|---|---|---|---|---|---|
+| verschlüsselt (empfohlen) | `secure.dus.net` | `5061` | `tls` | `pflicht` | `stun.dus.net:3478` |
+| Rückfall | `proxy.dus.net` | `5060` | `udp` oder `tcp` | leer | `stun.dus.net:3478` |
+
+Die Tasten (PIN) gehen als RFC 4733 (Payload 101).
+ Nami meldet sich mit den
 `SIP_*`-Werten beim Anbieter an und hält die Anmeldung. Prüfen:
 `https://<adresse>/gesund` zeigt `"sip_registriert": true`. Steht dort
 `false`, nennt `sip_fehler` den Grund (meist Benutzer oder Passwort falsch).
