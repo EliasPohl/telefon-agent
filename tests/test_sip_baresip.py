@@ -6,6 +6,7 @@ PIN ueber Telefontasten (RFC 4733) und ausgehender Anruf.
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import math
 import struct
@@ -20,7 +21,12 @@ from telefon_agent.kern.gespraech import Sitzung  # noqa: E402
 from telefon_agent.kern.notizen import Notizbuch  # noqa: E402
 from telefon_agent.kern.rechte import Klasse  # noqa: E402
 from telefon_agent.ports import Anrufinfo  # noqa: E402
-from tests.sip_gegenstelle import starten  # noqa: E402
+from tests.sip_gegenstelle import starten, zertifikat  # noqa: E402
+
+# udp (Standard) oder tls: dann auch SRTP. Je Prozess nur eins, weil die SIP-Laufzeit prozessweit ist.
+TRANSPORT = os.environ.get("SIP_TEST_TRANSPORT", "udp")
+TLS = TRANSPORT == "tls"
+VERSCHLUESSELUNG = "srtp" if TLS else "none"
 from tests.test_kern import konfig  # noqa: E402
 
 RATE = 16000
@@ -91,13 +97,20 @@ def test_sip_ende_zu_ende(tmp_path):
 
     async def ablauf():
         ip = eigene_ip()
-        gegenstelle = await starten(ip)
+        if TLS:
+            dateien = zertifikat(ip, tmp_path)
+            os.environ["SIP_CA_FILE"] = dateien[0]  # selbstsigniert: baresip soll ihm vertrauen
+            gegenstelle = await starten(ip, tls_dateien=dateien)
+        else:
+            gegenstelle = await starten(ip)
         k = konfig(
             telefonie_anbieter="sip",
             sip_server=ip,
             sip_port=5070,
             sip_benutzer="nami",
             sip_passwort="x",
+            sip_transport=TRANSPORT,
+            sip_srtp=TLS,
             eigentuemer_pin="4711",
             datenverzeichnis=str(tmp_path),
         )
@@ -118,7 +131,7 @@ def test_sip_ende_zu_ende(tmp_path):
         assert sip.registriert, sip.fehler
 
         # Eingehend: Anrufer waehlt Nami, hoert den Ton, tippt die PIN
-        anrufer = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
+        anrufer = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
         await anrufer.connect()
         await anrufer.dial(f"sip:nami@{ip}:5070")
         await anrufer.wait_established(10)
@@ -136,7 +149,7 @@ def test_sip_ende_zu_ende(tmp_path):
         await anrufer.disconnect()
 
         # Ausgehend: Nami ruft den Anrufer an
-        gerufen = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
+        gerufen = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
 
         angenommen = asyncio.Event()
 
@@ -157,6 +170,7 @@ def test_sip_ende_zu_ende(tmp_path):
         await gerufen.send_dtmf("0000#")
         await asyncio.wait_for(nami_ruft, 20)
         assert ergebnisse == ["falsch"]
+        assert gegenstelle.medienprofile and all(p == ("RTP/SAVP" if TLS else "RTP/AVP") for p in gegenstelle.medienprofile)
         await gerufen.disconnect()
         bereitschaft.cancel()
 
