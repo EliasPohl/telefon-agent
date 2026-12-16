@@ -29,4 +29,4 @@ pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-telefon_agent = ["preise.json"]
+telefon_agent = ["preise.json", "konten.json"]
