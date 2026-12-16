@@ -32,6 +32,7 @@ def konfig(**extra):
         kontakt_nummern=[KONTAKT],
         codewort="Kartoffelsalat",
         codewort_gesprochen=True,
+        telefonie_anbieter="twilio",
         eigentuemer_pin="4711",
         anruf_ziele_erlaubt=[KONTAKT],
         max_ausgehend_pro_tag=1,
@@ -375,3 +376,40 @@ def test_gesund_meldet_udp(tmp_path):
     z.udp = {"udp_raus": False, "oeffentliche_ip": None}
     r = c.get("/gesund").json()
     assert r["udp_raus"] is False and "oeffentliche_ip" in r
+
+
+# --- SIP (ohne baresip testbar) ----------------------------------------------
+
+def test_sip_nummer_aus_adresse():
+    from telefon_agent.adapter.telefonie_sip import sip_nummer, stun_parameter, ziel_uri
+
+    assert sip_nummer("sip:030123456@sip.example.com") == "+4930123456"
+    assert sip_nummer('"Name" <sip:004930123456@sip.example.com;user=phone>') == "+4930123456"
+    assert sip_nummer("sip:+4930123456@sip.example.com") == "+4930123456"
+    assert sip_nummer("sip:anonymous@anonymous.invalid") == ""
+    assert ziel_uri("+4930123456", "sip.example.com") == "sip:+4930123456@sip.example.com"
+    assert stun_parameter("stun.example.com:3478") == ("medianat=stun", "stunserver=stun:stun.example.com:3478")
+    assert stun_parameter("") == ()
+
+
+def test_sip_pflichtwerte_und_gesund(tmp_path):
+    from telefon_agent.adapter.telefonie_sip import SipTelefonie
+
+    k = konfig(telefonie_anbieter="sip", sip_server="sip.example.com")
+    assert k.fehlende_pflichtwerte() == ["SIP_BENUTZER", "SIP_PASSWORT"]
+    c, z = client(tmp_path, telefonie_anbieter="sip")
+    z.sip = SipTelefonie(z.konfig)
+    z.udp = {"udp_raus": True, "oeffentliche_ip": None}
+    r = c.get("/gesund").json()
+    assert r["telefonie"] == "sip" and r["sip_registriert"] is False
+
+
+def test_sip_ausgehend_nur_registriert_und_erlaubt(tmp_path):
+    from telefon_agent.adapter.telefonie_sip import SipTelefonie
+
+    c, z = client(tmp_path, telefonie_anbieter="sip")
+    z.sip = SipTelefonie(z.konfig)
+    kopf = {"Authorization": "Bearer tok"}
+    assert c.post("/verwaltung/anruf", json={"ziel": FREMD, "anlass": "x"}, headers=kopf).status_code == 403
+    assert c.post("/verwaltung/anruf", json={"ziel": KONTAKT, "anlass": "x"}, headers=kopf).status_code == 503
+    assert z.ausgehend_heute[1] == 0  # nicht registriert zaehlt nicht aufs Tageslimit

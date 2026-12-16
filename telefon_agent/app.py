@@ -1,7 +1,9 @@
 """Einstieg: kleiner FastAPI-Server ohne Oberflaeche.
 
 Routen
-  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte) und ob UDP nach aussen geht
+  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte), ob UDP nach aussen geht
+                                und ob SIP registriert ist
+  (SIP)                         TELEFONIE_ANBIETER=sip: Nami registriert sich selbst beim SIP-Anbieter, kein Webhook
   POST /twilio/anruf            Webhook fuer eingehende Anrufe (Signatur wird geprueft)
   WS   /twilio/ws/{token}       Medienkanal, nur mit Einmal-Token (120 s gueltig)
   WS   /brain/tunnel            S2: Tunnel vom Brain (PQ-Handshake, nur der eine Brain-Schluessel)
@@ -19,6 +21,7 @@ import hmac
 import secrets
 import sys
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket
@@ -31,6 +34,7 @@ from .adapter.abrechnung import Kostenstelle, Zugaenge
 from .adapter.brain_tunnel import BrainTunnel
 from .adapter.schluessel import LokalSchluessel, RoflSchluessel
 from .adapter.sprachdienste import Sprachdienste
+from .adapter.telefonie_sip import SipTelefonie, sip_nummer
 from .adapter.telefonie_twilio import TwilioTelefonie, signatur_gueltig, twiml_ansage
 from .kern.gespraech import Sitzung
 from .kern.kosten import Kostenbuch
@@ -67,6 +71,8 @@ class Zustand:
     kostenbuch: Kostenbuch | None = None
     kostenstelle: Kostenstelle | None = None
     udp: dict | None = None  # Ergebnis der STUN-Probe, einmal je Start
+    sip: SipTelefonie | None = None
+    aufgaben: set = field(default_factory=set)  # laufende SIP-Gespraeche (starke Referenzen)
     tunnel_fp: str = ""
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
     unbekannt_zeiten: dict[str, list[float]] = field(default_factory=dict)
@@ -131,12 +137,62 @@ def zustand_aus_konfig(k: Konfig) -> Zustand:
         kostenbuch=kb,
         kostenstelle=Kostenstelle(kb, Zugaenge.aus_umgebung()),
         tunnel_fp=fp,
+        sip=SipTelefonie(k) if k.telefonie_anbieter == "sip" else None,
     )
 
 
 def app_bauen(z: Zustand) -> FastAPI:
     k = z.konfig
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def sitzung_bauen(info: Anrufinfo, klasse: Klasse, weiterleiten) -> Sitzung:
+        async def noch_nicht_bereit() -> None:
+            return None
+
+        return Sitzung(
+            konfig=k,
+            anruf=info,
+            klasse=klasse,
+            notizbuch=z.notizbuch,
+            brain=z.brain,
+            weiterleiten=weiterleiten,
+            beenden=noch_nicht_bereit,
+        )
+
+    async def sip_gespraech(transport, daten: dict, start, info: Anrufinfo | None = None) -> None:
+        from .pipeline import sip_anruf_fuehren
+
+        if info is None:  # eingehend
+            von = sip_nummer(daten.get("sipFrom", ""))
+            klasse = klasse_fuer(von, k.eigentuemer_nummern, k.kontakt_nummern)
+            if (klasse is Klasse.UNBEKANNT and z.unbekannt_zu_oft(von or "anonym")) or k.fehlende_pflichtwerte():
+                await transport.connection.reject(486)
+                return
+            info = Anrufinfo(anruf_id=daten.get("sessionId", ""), von=von, an=k.sip_nummer, richtung="eingehend")
+        else:
+            klasse = Klasse.ANGERUFENER
+
+        async def weiterleiten() -> bool:
+            if not k.eigentuemer_nummern or z.sip is None:
+                return False
+            return await z.sip.weiterleiten(transport, k.eigentuemer_nummern[0])
+
+        sitzung = sitzung_bauen(info, klasse, weiterleiten)
+        await sip_anruf_fuehren(transport, sitzung, z.dienste, start, z.latenzbuch, z.kostenbuch)
+
+    def im_hintergrund(coro) -> None:
+        aufgabe = asyncio.create_task(coro)
+        z.aufgaben.add(aufgabe)
+        aufgabe.add_done_callback(z.aufgaben.discard)
+
+    @asynccontextmanager
+    async def lebenszeit(_app):
+        if z.sip is not None and k.sip_server:
+            im_hintergrund(z.sip.bereitschaft(sip_gespraech))
+        yield
+        for aufgabe in list(z.aufgaben):
+            aufgabe.cancel()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lebenszeit)
 
     def verwaltung_pruefen(authorization: str | None) -> None:
         erwartet = f"Bearer {k.verwaltung_token}"
@@ -163,6 +219,9 @@ def app_bauen(z: Zustand) -> FastAPI:
         return {
             **z.udp,
             "ok": True,
+            "telefonie": k.telefonie_anbieter,
+            "sip_registriert": bool(z.sip and z.sip.registriert),
+            "sip_fehler": z.sip.fehler if z.sip else "",
             "fehlt": k.fehlende_pflichtwerte(),
             "brain_verbunden": z.brain.verbunden(),
             "tunnel_fp": z.tunnel_fp,  # oeffentlich; das Brain prueft ihn gegen die Chain
@@ -214,18 +273,7 @@ def app_bauen(z: Zustand) -> FastAPI:
                 return False
             return await z.telefonie.durchstellen(sitzung.call_sid, k.eigentuemer_nummern[0])
 
-        async def noch_nicht_bereit() -> None:
-            return None
-
-        sitzung = Sitzung(
-            konfig=k,
-            anruf=info,
-            klasse=klasse,
-            notizbuch=z.notizbuch,
-            brain=z.brain,
-            weiterleiten=weiterleiten,
-            beenden=noch_nicht_bereit,
-        )
+        sitzung = sitzung_bauen(info, klasse, weiterleiten)
         try:
             await anruf_fuehren(websocket, sitzung, z.dienste, z.latenzbuch, z.kostenbuch)
         except Exception as fehler:  # Nur Fehlerart loggen, nie Inhalte
@@ -240,8 +288,14 @@ def app_bauen(z: Zustand) -> FastAPI:
         erlaubt = {nummer_normal(n) for n in k.anruf_ziele_erlaubt}
         if ziel not in erlaubt:
             raise HTTPException(status_code=403, detail="Ziel steht nicht auf der Freigabeliste")
+        if z.sip is not None and not z.sip.registriert:
+            raise HTTPException(status_code=503, detail="SIP nicht registriert")
         if not z.ausgehend_erlaubt():
             raise HTTPException(status_code=429, detail="Tageslimit erreicht")
+        if z.sip is not None:
+            info = Anrufinfo(anruf_id="", von=k.sip_nummer, an=ziel, richtung="ausgehend", anlass=auftrag.anlass[:300])
+            im_hintergrund(z.sip.anruf_starten(ziel, lambda t, d, s: sip_gespraech(t, d, s, info)))
+            return {"ok": True, "anruf": "sip"}
         info = Anrufinfo(anruf_id="", von=k.twilio_nummer, an=ziel, richtung="ausgehend", anlass=auftrag.anlass[:300])
         sid = await z.telefonie.anruf_starten(ziel, ws_url(request, z.token_neu(info)), info.anlass)
         return {"ok": True, "anruf": sid}

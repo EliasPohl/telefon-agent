@@ -1,5 +1,6 @@
-﻿# Schnellstart: Twilio-Nummer holen, Formate pruefen, schritt2.ps1 (Secrets, update, deploy),
-# Twilio-Webhook auf die Proxy-Adresse setzen, auf /gesund warten.
+﻿# Schnellstart: Formate pruefen, schritt2.ps1 (Secrets, update, deploy), auf /gesund warten.
+# Telefonie per SIP (Standard): Nami meldet sich selbst beim SIP-Anbieter an, kein Webhook noetig.
+# Nur mit TELEFONIE_ANBIETER=twilio: Twilio-Nummer holen und Webhook auf die Proxy-Adresse setzen.
 # Gibt nie Schluessel, Tokens oder Nummern aus. Fragt (in schritt2.ps1) nach dem Wallet-Passwort.
 param([switch]$Trocken)  # nur .env laden und Formate pruefen, nichts aendern
 $ErrorActionPreference = 'Stop'
@@ -24,21 +25,28 @@ function Invoke-Twilio([string]$methode, [string]$pfad, $body = $null) {
     Invoke-RestMethod -Method $methode -Uri $url -Headers @{ Authorization = "Basic $paar" } -Body $body
 }
 
+$script:w = Read-EnvDatei
+$twilio = $w.TELEFONIE_ANBIETER -eq 'twilio'
 $regeln = [ordered]@{
     ANTHROPIC_API_KEY   = '^sk-ant-\S+$'
     DEEPGRAM_API_KEY    = '^\S{32,}$'
-    TWILIO_ACCOUNT_SID  = '^AC[0-9a-fA-F]{32}$'
-    TWILIO_AUTH_TOKEN   = '^[0-9a-fA-F]{32}$'
-    TWILIO_NUMMER       = '^\+[0-9]{8,15}$'
     EIGENTUEMER_NUMMERN = '^\+[0-9][0-9 ,+]{7,}$'
     EIGENTUEMER_PIN     = '^[0-9]{4,12}$'
     VERWALTUNG_TOKEN    = '^\S{32,}$'
 }
-$script:w = Read-EnvDatei
+if ($twilio) {
+    $regeln.TWILIO_ACCOUNT_SID = '^AC[0-9a-fA-F]{32}$'
+    $regeln.TWILIO_AUTH_TOKEN  = '^[0-9a-fA-F]{32}$'
+    $regeln.TWILIO_NUMMER      = '^\+[0-9]{8,15}$'
+} else {
+    $regeln.SIP_SERVER   = '^[A-Za-z0-9.\-]+$'
+    $regeln.SIP_BENUTZER = '^\S+$'
+    $regeln.SIP_PASSWORT = '^\S+$'
+}
 
 # b) Twilio-Nummer holen, falls leer oder falsch
 $nummerSid = $null
-if (-not $Trocken -and $w.TWILIO_ACCOUNT_SID -match $regeln.TWILIO_ACCOUNT_SID -and $w.TWILIO_AUTH_TOKEN -match $regeln.TWILIO_AUTH_TOKEN) {
+if ($twilio -and -not $Trocken -and $w.TWILIO_ACCOUNT_SID -match $regeln.TWILIO_ACCOUNT_SID -and $w.TWILIO_AUTH_TOKEN -match $regeln.TWILIO_AUTH_TOKEN) {
     $liste = (Invoke-Twilio GET 'IncomingPhoneNumbers.json').incoming_phone_numbers
     if (-not $liste) { throw 'Twilio: keine aktive Nummer im Konto. Nichts gekauft.' }
     $nummerSid = $liste[0].sid
@@ -72,9 +80,11 @@ for ($i = 0; $i -lt 18 -and -not $adresse; $i++) {
 if (-not $adresse) { throw 'Keine Proxy-Adresse p8080...rofl.app in "oasis rofl machine show" gefunden.' }
 Write-Host "Proxy-Adresse: https://$adresse"
 
-# f) Twilio-Webhook setzen
-Invoke-Twilio POST "IncomingPhoneNumbers/$nummerSid.json" @{ VoiceUrl = "https://$adresse/twilio/anruf"; VoiceMethod = 'POST' } | Out-Null
-Write-Host 'Twilio: eingehende Anrufe gehen jetzt an /twilio/anruf.'
+# f) nur Twilio: Webhook setzen
+if ($twilio) {
+    Invoke-Twilio POST "IncomingPhoneNumbers/$nummerSid.json" @{ VoiceUrl = "https://$adresse/twilio/anruf"; VoiceMethod = 'POST' } | Out-Null
+    Write-Host 'Twilio: eingehende Anrufe gehen jetzt an /twilio/anruf.'
+}
 
 # g) auf /gesund warten (max. 3 Minuten)
 $ende = (Get-Date).AddMinutes(3)
@@ -83,4 +93,5 @@ while ($true) {
     catch { if ((Get-Date) -gt $ende) { throw "/gesund antwortet nach 3 Minuten nicht: $($_.Exception.Message)" }; Start-Sleep 10 }
 }
 Write-Host "/gesund: $($g | ConvertTo-Json -Compress -Depth 3)"
-Write-Host 'Fertig. Ruf jetzt deine Twilio-Nummer an.'
+if (-not $twilio -and -not $g.sip_registriert) { Write-Host "SIP noch nicht angemeldet: $($g.sip_fehler). Zugangsdaten in .env pruefen." }
+Write-Host 'Fertig. Ruf jetzt deine Nami-Nummer an.'
