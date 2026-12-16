@@ -32,7 +32,7 @@
     "sipload": {
       "name": "sipload free",
       "rolle": "Deutsche Ortsnummer per SIP (geplant)",
-      "teile": ["telefonie:sip", "telefonie:sipload"],
+      "teile": ["telefonie:sip", "telefonie:sip_ausgehend", "telefonie:sipload"],
       "fix": [{"betrag": 14.99, "waehrung": "EUR", "je": "jahr", "was": "Jahresgebühr, im 1. Jahr durch Startguthaben gedeckt", "ab": "2027-12-16"}],
       "gratis": "1. Jahr 0 EUR. Abgehend 1,38 ct/Min Festnetz, 13,8 ct/Min Handy. Kündigen 30 Tage vor Ablauf (Erinnerung 1.11.2027).",
       "konsole": "https://sipload.de/",

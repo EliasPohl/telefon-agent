@@ -141,3 +141,11 @@ def test_holen_gibt_keine_antworttexte_preisgeben(monkeypatch):
         abrechnung._holen("https://x", {"x-api-key": GEHEIM})
     except Abruffehler as f:
         assert str(f) == "HTTP 403"
+
+
+def test_sip_ausgehend_zaehlt_zum_sip_anbieter():
+    from telefon_agent.kern.kostenuebersicht import dienst_der_teile, konten_laden
+
+    eintrag = {"telefonie": "sip_ausgehend", "kosten": {"telefonie": 0.16, "llm": 0.01}}
+    teile = dienst_der_teile(konten_laden(), eintrag)
+    assert "sonstiges" not in teile and teile.get("sipload") == 0.16
