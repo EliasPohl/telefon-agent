@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 build/
 *.egg-info/
+brain-tunnel.key
+.venv/
+*.orc
+stimmproben/
+lokal-daten/

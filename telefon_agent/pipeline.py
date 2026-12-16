@@ -1,39 +1,209 @@
-"""Baut und startet die Pipecat-Pipeline fuer einen einzelnen Anruf.
+"""Baut und startet die Pipecat-Pipeline fuer ein Gespraech (Telefon oder lokaler Browser-Test).
 
 Telefon (WebSocket) -> Erkennung -> Claude Haiku (+ Werkzeuge) -> Stimme -> Telefon.
-Unterbrechen (Barge-in) ist an: spricht der Anrufer, bricht die Ausgabe ab.
-Es werden keine Gespraechsinhalte geloggt.
+Unterbrechen (Barge-in) ist an, kurze Einwuerfe ("mhm", "ja") unterbrechen aber nicht.
+Es werden keine Gespraechsinhalte geloggt, nur Zahlen.
 """
 
 from __future__ import annotations
 
+import time
+from dataclasses import dataclass, field
+
 from fastapi import WebSocket
 
-from .kern.gespraech import Sitzung, begruessung, systemanweisung, werkzeuge
+from .kern.gespraech import PIN_HINWEIS, Sitzung, ansage, begruessung, pin_taste, systemanweisung, werkzeuge
+from .kern.kosten import Mengen
 from .ports import Sprachdienste
 
-# Pausen nach dem Bericht: kurze Pause 150-400 ms bevor das Ende der Aeusserung gilt.
-VAD_STOP_SEKUNDEN = 0.3
+# Empfehlung von Pipecat fuer Smart Turn v3: VAD stop_secs 0,2. Das Sprecherende entscheiden nur VAD + Smart Turn.
+VAD_STOP_SEKUNDEN = 0.2
 MAX_GESPRAECH_SEKUNDEN = 600
+# Ausgabe in 20-ms-Rahmen (Telefon-Codec-Rahmen; auch WebRTC sendet 20 ms)
+AUSGABE_10MS_STUECKE = 2
+# Waehrend Nami spricht, unterbricht der Anrufer erst ab so vielen Woertern (gegen "mhm", "ja", "okay")
+RUECKKANAL_MIN_WOERTER = 3
+# Telefon: Eingang 16 kHz fuer VAD/Smart Turn/STT, Ausgabe direkt 8 kHz (nur noch mu-law, kein zweites Resampling)
+TELEFON_RATE_EIN = 16000
+TELEFON_RATE_AUS = 8000
 
 
-async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachdienste, latenzbuch=None) -> str:
-    """Fuehrt das Gespraech bis zum Ende. Gibt die Twilio-CallSid zurueck."""
+@dataclass
+class Messwerte:
+    """Nur Zahlen je Gespraech: Mengen fuer die Kosten, Antwortzeiten gesamt und je Stufe."""
+
+    mengen: Mengen = field(default_factory=Mengen)
+    runden_ms: list[float] = field(default_factory=list)
+    erste_ms: float | None = None
+    stufen: dict[str, list[float]] = field(default_factory=lambda: {"stt": [], "llm": [], "tts": []})
+
+
+def stufe_aus_prozessor(name: str) -> str | None:
+    """Ordnet eine TTFB-Messung ihrer Stufe zu (Name wie "DeepgramSTTService#0")."""
+    for stufe in ("STT", "LLM", "TTS"):
+        if stufe in name:
+            return stufe.lower()
+    return None
+
+
+def mess_beobachter(m: Messwerte):
+    """Zaehlt Tokens, TTS-Zeichen und die Zeit bis zum ersten Ergebnis je Stufe (TTFB)."""
+    from pipecat.frames.frames import MetricsFrame
+    from pipecat.metrics.metrics import LLMUsageMetricsData, TTFBMetricsData, TTSUsageMetricsData
+    from pipecat.observers.base_observer import BaseObserver
+
+    class Messbeobachter(BaseObserver):
+        async def on_push_frame(self, data):
+            if not isinstance(data.frame, MetricsFrame):
+                return
+            for d in data.frame.data:
+                if isinstance(d, LLMUsageMetricsData):
+                    m.mengen.eingabe_tokens += d.value.prompt_tokens
+                    m.mengen.ausgabe_tokens += d.value.completion_tokens
+                    m.mengen.cache_lesen_tokens += d.value.cache_read_input_tokens or 0
+                    m.mengen.cache_schreiben_tokens += d.value.cache_creation_input_tokens or 0
+                elif isinstance(d, TTSUsageMetricsData):
+                    m.mengen.tts_zeichen += d.value
+                elif isinstance(d, TTFBMetricsData) and d.value > 0:
+                    stufe = stufe_aus_prozessor(d.processor)
+                    if stufe:
+                        m.stufen[stufe].append(d.value * 1000)
+
+    return Messbeobachter(observe_every_push=False)
+
+
+def pin_prozessor(sitzung: Sitzung, ergebnis_melden):
+    """Faengt Telefontasten ab, bevor sie irgendwohin gelangen. Die PIN geht nie durch STT oder LLM."""
+    from pipecat.frames.frames import InputDTMFFrame
+    from pipecat.processors.frame_processor import FrameProcessor
+
+    class PinPruefer(FrameProcessor):
+        async def process_frame(self, frame, direction):
+            await super().process_frame(frame, direction)
+            if isinstance(frame, InputDTMFFrame):
+                ergebnis = pin_taste(sitzung, frame.button.value)
+                if ergebnis:
+                    await ergebnis_melden(ergebnis)
+                return  # Tasten nicht weiterreichen
+            await self.push_frame(frame, direction)
+
+    return PinPruefer()
+
+
+async def gespraech_fuehren(
+    transport,
+    sitzung: Sitzung,
+    dienste: Sprachdienste,
+    *,
+    rate_ein: int | None = None,
+    rate_aus: int | None = None,
+    datenverzeichnis: str = "",
+    bei_antwort=None,
+    messwerte: Messwerte | None = None,
+) -> Messwerte:
+    """Gemeinsamer Ablauf fuer Telefon und Browser. Gibt die Messwerte des Gespraechs zurueck."""
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.audio.vad.vad_analyzer import VADParams
-    from pipecat.frames.frames import EndFrame, LLMRunFrame
+    from pipecat.frames.frames import EndFrame, LLMRunFrame, OutputAudioRawFrame, TTSSpeakFrame
+    from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
     from pipecat.pipeline.pipeline import Pipeline
-    from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
+    from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
     from pipecat.processors.aggregators.llm_context import LLMContext
     from pipecat.processors.aggregators.llm_response_universal import (
         LLMContextAggregatorPair,
         LLMUserAggregatorParams,
     )
+    from pipecat.turns.user_start.min_words_user_turn_start_strategy import MinWordsUserTurnStartStrategy
+    from pipecat.turns.user_turn_strategies import UserTurnStrategies
+    from pipecat.workers.runner import WorkerRunner
+
+    m = messwerte or Messwerte()
+    kontext = LLMContext(tools=werkzeuge(sitzung))
+    nutzer, assistent = LLMContextAggregatorPair(
+        kontext,
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SEKUNDEN)),
+            # Stopp bleibt Standard (Smart Turn v3); Start braucht waehrend Nami spricht mehrere Woerter
+            user_turn_strategies=UserTurnStrategies(start=[MinWordsUserTurnStartStrategy(min_words=RUECKKANAL_MIN_WOERTER)]),
+        ),
+    )
+
+    worker: PipelineWorker
+
+    async def pin_ergebnis(ergebnis: str) -> None:
+        kontext.add_message({"role": "developer", "content": PIN_HINWEIS[ergebnis]})
+        await worker.queue_frames([LLMRunFrame()])
+
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            pin_prozessor(sitzung, pin_ergebnis),
+            dienste.stt(),
+            nutzer,
+            dienste.llm(systemanweisung(sitzung)),
+            dienste.tts(),
+            transport.output(),
+            assistent,
+        ]
+    )
+
+    messung = UserBotLatencyObserver()
+
+    @messung.event_handler("on_latency_measured")
+    async def gemessen(_obs, sekunden):
+        m.runden_ms.append(float(sekunden) * 1000)
+        if bei_antwort:
+            await bei_antwort(worker, float(sekunden) * 1000)
+
+    @messung.event_handler("on_first_bot_speech_latency")
+    async def erste_antwort(_obs, sekunden):
+        m.erste_ms = round(float(sekunden) * 1000)
+
+    raten = {k: v for k, v in (("audio_in_sample_rate", rate_ein), ("audio_out_sample_rate", rate_aus)) if v}
+    params = PipelineParams(enable_metrics=True, enable_usage_metrics=True, **raten)
+    worker = PipelineWorker(
+        pipeline,
+        params=params,
+        processor_unusable_policy=ProcessorUnusablePolicy.END,
+        observers=[messung, mess_beobachter(m)],
+    )
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+
+    async def beenden() -> None:
+        await worker.queue_frames([EndFrame()])
+
+    sitzung.beenden = beenden
+
+    @transport.event_handler("on_client_connected")
+    async def verbunden(_transport, _client):
+        text = ansage(sitzung)
+        if text is None:
+            kontext.add_message({"role": "developer", "content": begruessung(sitzung)})
+            await worker.queue_frames([LLMRunFrame()])
+            return
+        # Feste Begruessung ohne LLM-Runde; als Audio aus dem Cache, sonst direkt ueber die TTS
+        kontext.add_message({"role": "assistant", "content": text})
+        rate = rate_aus or 24000
+        audio = await dienste.ansage_audio(text, rate, datenverzeichnis) if datenverzeichnis else None
+        if audio:
+            await worker.queue_frames([OutputAudioRawFrame(audio=audio, sample_rate=rate, num_channels=1)])
+        else:
+            await worker.queue_frames([TTSSpeakFrame(text, append_to_context=False)])
+
+    @transport.event_handler("on_client_disconnected")
+    async def getrennt(_transport, _client):
+        await runner.cancel()
+
+    await runner.run()
+    return m
+
+
+async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachdienste, latenzbuch=None, kostenbuch=None) -> str:
+    """Fuehrt ein Telefongespraech bis zum Ende. Gibt die Twilio-CallSid zurueck."""
     from pipecat.runner.utils import parse_telephony_websocket
     from pipecat.serializers.twilio import TwilioFrameSerializer
     from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
-    from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
-    from pipecat.workers.runner import WorkerRunner
 
     art, daten = await parse_telephony_websocket(websocket)
     if art != "twilio":
@@ -50,6 +220,7 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
             audio_out_enabled=True,
             add_wav_header=False,
             session_timeout=MAX_GESPRAECH_SEKUNDEN,
+            audio_out_10ms_chunks=AUSGABE_10MS_STUECKE,
             # Legt am Ende ueber die Twilio-API auf; Zugangsdaten aus der Konfig, nicht aus os.environ
             serializer=TwilioFrameSerializer(
                 stream_sid=daten["stream_id"],
@@ -60,57 +231,23 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
         ),
     )
 
-    stt = dienste.stt()
-    llm = dienste.llm(systemanweisung(sitzung))
-    tts = dienste.tts()
-
-    kontext = LLMContext(tools=werkzeuge(sitzung))
-    nutzer, assistent = LLMContextAggregatorPair(
-        kontext,
-        user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SEKUNDEN)),
-        ),
-    )
-
-    pipeline = Pipeline([transport.input(), stt, nutzer, llm, tts, transport.output(), assistent])
-    # S1: Antwortzeit messen. Nur Zahlen, nie Inhalte.
-    messung = UserBotLatencyObserver()
-    runden_ms: list[float] = []
-    erste: dict[str, float] = {}
-
-    @messung.event_handler("on_latency_measured")
-    async def gemessen(_obs, sekunden):
-        runden_ms.append(float(sekunden) * 1000)
-
-    @messung.event_handler("on_first_bot_speech_latency")
-    async def erste_antwort(_obs, sekunden):
-        erste["ms"] = round(float(sekunden) * 1000)
-
-    worker = PipelineWorker(
-        pipeline,
-        processor_unusable_policy=ProcessorUnusablePolicy.END,
-        observers=[messung],
-    )
-    runner = WorkerRunner(handle_sigint=False)
-    await runner.add_workers(worker)
-
-    async def beenden() -> None:
-        await worker.queue_frames([EndFrame()])
-
-    sitzung.beenden = beenden
-
-    @transport.event_handler("on_client_connected")
-    async def verbunden(_transport, _client):
-        kontext.add_message({"role": "developer", "content": begruessung(sitzung)})
-        await worker.queue_frames([LLMRunFrame()])
-
-    @transport.event_handler("on_client_disconnected")
-    async def getrennt(_transport, _client):
-        await runner.cancel()
-
+    beginn = time.monotonic()
+    m = Messwerte()
     try:
-        await runner.run()
+        await gespraech_fuehren(
+            transport,
+            sitzung,
+            dienste,
+            rate_ein=TELEFON_RATE_EIN,
+            rate_aus=TELEFON_RATE_AUS,
+            datenverzeichnis=k.datenverzeichnis,
+            messwerte=m,
+        )
     finally:
+        dauer = time.monotonic() - beginn
+        if kostenbuch is not None:
+            m.mengen.stt_sekunden = dauer  # Deepgram-Streaming rechnet die ganze Gespraechsdauer ab
+            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, "twilio", dauer)
         if latenzbuch is not None:
-            latenzbuch.anruf_ablegen(runden_ms, erste.get("ms"))
+            latenzbuch.anruf_ablegen(m.runden_ms, m.erste_ms, m.stufen)
     return call_sid

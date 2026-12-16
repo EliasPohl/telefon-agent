@@ -1,13 +1,14 @@
 """Einstieg: kleiner FastAPI-Server ohne Oberflaeche.
 
 Routen
-  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte)
+  GET  /gesund                  Lebenszeichen, nennt fehlende Pflicht-Secrets (keine Werte) und ob UDP nach aussen geht
   POST /twilio/anruf            Webhook fuer eingehende Anrufe (Signatur wird geprueft)
   WS   /twilio/ws/{token}       Medienkanal, nur mit Einmal-Token (120 s gueltig)
   WS   /brain/tunnel            S2: Tunnel vom Brain (PQ-Handshake, nur der eine Brain-Schluessel)
   POST /verwaltung/anruf        Ausgehender Anruf, nur mit Verwaltungs-Token und erlaubtem Ziel
   GET  /verwaltung/nachrichten  Nachrichten lesen (entschluesselt nur in der Enklave)
   GET  /verwaltung/latenz       S1: Antwortzeiten (Median, 95. Perzentil), nur Zahlen
+  GET  /verwaltung/kosten       Kosten heute/Monat/gesamt und die letzten Gespraeche, nur Zahlen
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from .adapter.schluessel import LokalSchluessel, RoflSchluessel
 from .adapter.sprachdienste import Sprachdienste
 from .adapter.telefonie_twilio import TwilioTelefonie, signatur_gueltig, twiml_ansage
 from .kern.gespraech import Sitzung
+from .kern.kosten import Kostenbuch
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
 from .kern.rechte import Klasse, klasse_fuer, nummer_normal
@@ -59,6 +61,8 @@ class Zustand:
     brain: Brain
     dienste: object
     latenzbuch: Latenzbuch | None = None
+    kostenbuch: Kostenbuch | None = None
+    udp: dict | None = None  # Ergebnis der STUN-Probe, einmal je Start
     tunnel_fp: str = ""
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
     unbekannt_zeiten: dict[str, list[float]] = field(default_factory=dict)
@@ -119,6 +123,7 @@ def zustand_aus_konfig(k: Konfig) -> Zustand:
         brain=brain,
         dienste=Sprachdienste(k),
         latenzbuch=Latenzbuch(k.datenverzeichnis),
+        kostenbuch=Kostenbuch(k.datenverzeichnis),
         tunnel_fp=fp,
     )
 
@@ -145,7 +150,12 @@ def app_bauen(z: Zustand) -> FastAPI:
 
     @app.get("/gesund")
     async def gesund():
+        if z.udp is None:
+            from .adapter.stun import udp_probe
+
+            z.udp = await udp_probe()
         return {
+            **z.udp,
             "ok": True,
             "fehlt": k.fehlende_pflichtwerte(),
             "brain_verbunden": z.brain.verbunden(),
@@ -211,7 +221,7 @@ def app_bauen(z: Zustand) -> FastAPI:
             beenden=noch_nicht_bereit,
         )
         try:
-            await anruf_fuehren(websocket, sitzung, z.dienste, z.latenzbuch)
+            await anruf_fuehren(websocket, sitzung, z.dienste, z.latenzbuch, z.kostenbuch)
         except Exception as fehler:  # Nur Fehlerart loggen, nie Inhalte
             logger.warning(f"Anruf abgebrochen: {type(fehler).__name__}")
             if k.fehlersuche:
@@ -239,6 +249,11 @@ def app_bauen(z: Zustand) -> FastAPI:
     async def latenz(authorization: str | None = Header(default=None)):
         verwaltung_pruefen(authorization)
         return z.latenzbuch.auswertung() if z.latenzbuch else {}
+
+    @app.get("/verwaltung/kosten")
+    async def kosten(authorization: str | None = Header(default=None)):
+        verwaltung_pruefen(authorization)
+        return z.kostenbuch.auswertung() if z.kostenbuch else {}
 
     return app
 

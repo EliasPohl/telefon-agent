@@ -8,6 +8,22 @@ dein eigenes Terminal.
 und Anthropic geben Startguthaben; für die Tests reichen wenige Dollar
 Anthropic-Guthaben. Nichts davon ist ein Abo.
 
+## Schnellstart (Windows, nach Schritt 5)
+
+1. In `.env` drei Werte einfügen: `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`,
+   `TWILIO_AUTH_TOKEN`. Die Twilio-Nummer holt das Skript selbst aus dem Konto.
+2. Speichern.
+3. Ausführen:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File los.ps1
+```
+
+Das Skript prüft die Formate (nur ok/falsch), setzt die Secrets, führt
+`rofl update` und `rofl deploy` aus (fragt nach dem Wallet-Passwort), setzt den
+Twilio-Webhook auf die Proxy-Adresse und wartet, bis `/gesund` antwortet.
+Mit `-Trocken` prüft es nur die Formate. Neu bauen unter Windows: `bauen-windows.ps1`.
+
 ## 1. Werkzeuge installieren (einmalig)
 
 Auf deinem Rechner fehlt noch die Oasis CLI, Python 3.14 ist schon da.
@@ -103,7 +119,9 @@ Nötig sind:
 | `KONTAKT_NUMMERN` | bekannte Nummern, mit Komma getrennt (darf leer sein) |
 | `ANRUF_ZIELE_ERLAUBT` | Nummern, die der Agent anrufen darf (nur Leute, die zugestimmt haben) |
 | `EIGENTUEMER_NAME` | dein Vorname, so nennt Nami dich am Telefon |
-| `CODEWORT` | ein Wort, mit dem du dich am Telefon als Eigentümer ausweist |
+| `EIGENTUEMER_PIN` | 4–12 Ziffern; am Telefon über die Tasten eingeben und mit `#` abschließen (`*` löscht). Geht nicht durch Spracherkennung oder KI |
+| `CODEWORT_GESPROCHEN` | nur als Rückfall: `1` erlaubt zusätzlich ein gesprochenes `CODEWORT` (Standard `0`) |
+| `DEEPGRAM_HOST` | Standard `api.eu.deepgram.com` (EU); `api.deepgram.com` für die USA |
 | `VERWALTUNG_TOKEN` | langes Zufallswort, z. B. `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `BRAIN_SCHLUESSEL_OEFFENTLICH` | erst für S2/S3 (siehe unten), vorerst weglassen |
 
@@ -177,7 +195,7 @@ Die Maschine ist für die bezahlte Zeit gemietet. Verlängern mit
 
 # S2 und S3: Brain anbinden
 
-Danach kann Nami für dich (nur nach Codewort) im Brain suchen, und jede
+Danach kann Nami für dich (nur nach PIN) im Brain suchen, und jede
 Nachricht landet zusätzlich als Notiz im Eingang deines privaten Brains, ohne
 Telefonnummern.
 

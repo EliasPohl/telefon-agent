@@ -27,3 +27,6 @@ include = ["telefon_agent*", "brain_bruecke*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+telefon_agent = ["preise.json"]
