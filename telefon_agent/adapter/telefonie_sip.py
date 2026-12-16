@@ -164,7 +164,7 @@ class SipTelefonie:
 
         async def waehlen() -> None:
             if self.gateway:  # Das Handy waehlt die Nummer aus X-VSA-Dial ueber das Mobilfunknetz
-                auftrag = {"sipUri": ziel_uri(self.gateway, self.domain), "sipHeaders": {"X-VSA-Dial": ziel}}
+                auftrag = {"sipUri": ziel_uri(self.gateway, self.domain), "headers": {"X-VSA-Dial": ziel}}
             else:
                 auftrag = {"sipUri": ziel_uri(ziel, self.domain)}
             _sid, fehler = await transport.start_dialout(auftrag)

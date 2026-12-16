@@ -133,6 +133,7 @@ class Registrar:
         self.konten = {gateway_benutzer: gateway_passwort, INTERN: intern_passwort or secrets.token_urlsafe(24)}
         self.gateway_benutzer = gateway_benutzer
         self.bindungen: dict[str, asyncio.StreamWriter] = {}  # Benutzer -> TLS-Verbindung
+        self.kontakte: dict[str, str] = {}  # Benutzer -> angemeldete Contact-URI
         self.nonces: dict[str, float] = {}
         self.absender: dict[str, asyncio.StreamWriter] = {}  # Via-Branch -> Absender der Anfrage
         self.abgewiesen = 0  # Verbindungen aus fremden Netzen (nur Zahl, keine Adressen)
@@ -157,7 +158,7 @@ class Registrar:
         if self.server:
             self.server.close()
             for w in list(self.offen):
-                w.close()
+                w.transport.abort()  # TLS-Abschied nicht abwarten
             await asyncio.wait_for(self.server.wait_closed(), 5)
 
     async def _verbindung(self, leser: asyncio.StreamReader, schreiber: asyncio.StreamWriter) -> None:
@@ -229,6 +230,8 @@ class Registrar:
             if alt is not None and alt is not von:
                 alt.close()  # genau ein Geraet je Konto: die neue Anmeldung ersetzt die alte
             self.bindungen[name] = von
+            if kontakt := re.search(r"<([^>]+)>", kopf(text, "Contact", "m")):
+                self.kontakte[name] = kontakt.group(1)
             logger.info(f"SIP-Konto angemeldet: {'Gateway' if name == self.gateway_benutzer else 'Nami'}")
         self._antworten(text, von, "200 OK", f"Contact: {kopf(text, 'Contact', 'm')};expires={0 if abmelden else 300}\r\n")
 
@@ -248,8 +251,15 @@ class Registrar:
         return True
 
     def _weiterleiten(self, text: str, erste: str, von: asyncio.StreamWriter) -> None:
-        # Nur zwei Teilnehmer: vom Gateway zu Nami, von Nami zum Gateway
-        ziel_name = INTERN if von is self.bindungen.get(self.gateway_benutzer) else self.gateway_benutzer
+        # Nur zwei Teilnehmer. Im Dialog zeigt die Request-URI auf den Contact des Ziels,
+        # ein neuer Anruf geht an die jeweils andere Seite.
+        vom_gateway = von is self.bindungen.get(self.gateway_benutzer)
+        if ";tag=" in kopf(text, "To", "t"):
+            ziel_name = INTERN if benutzer(erste.split(" ")[1]) == INTERN else self.gateway_benutzer
+        elif vom_gateway and von is self.bindungen.get(INTERN):  # beide auf einer Verbindung (nur im Test)
+            ziel_name = self.gateway_benutzer if benutzer(kopf(text, "From", "f")) == INTERN else INTERN
+        else:
+            ziel_name = INTERN if vom_gateway else self.gateway_benutzer
         ziel = self.bindungen.get(ziel_name)
         if ziel is None:
             if not erste.startswith("ACK"):
@@ -261,6 +271,10 @@ class Registrar:
             for alt in list(self.absender)[:500]:
                 del self.absender[alt]
         text = re.sub(r"^Route\s*:[^\r\n]*\r\n", "", text, flags=re.MULTILINE | re.IGNORECASE)
+        if ";tag=" not in kopf(text, "To", "t") and ziel_name in self.kontakte:
+            # Neuer Anruf: an die angemeldete Adresse des Ziels richten (sonst kennt es den Empfaenger nicht)
+            methode = erste.split(" ", 1)[0]
+            text = f"{methode} {self.kontakte[ziel_name]} SIP/2.0" + text[len(erste):]
         zusatz = f"Via: SIP/2.0/TLS {self.adresse}:{self.port};branch={zweig}\r\n"
         if erste.startswith("INVITE"):
             zusatz += f"Record-Route: <sip:{self.adresse}:{self.port};transport=tls;lr>\r\n"
