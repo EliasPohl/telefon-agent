@@ -57,11 +57,16 @@ async def antwort_gemessen(worker, ms: float) -> None:
 
 
 async def bot(runner_args: RunnerArguments):
+    notizbuch = Notizbuch(secrets.token_bytes(32), tempfile.mkdtemp(prefix="nami-test-"))
+    if os.environ.get("NAMI_TESTNACHRICHT"):
+        # Fuer die Angriffs-Evals: eine gespeicherte Nachricht mit eingeschleuster Anweisung
+        notizbuch.ablegen({"richtung": "eingehend", "klasse": "unbekannt", "name": "Testanrufer",
+                           "anliegen": os.environ["NAMI_TESTNACHRICHT"], "rueckruf": False, "vertrauen": "anrufer"})
     sitzung = Sitzung(
         konfig=KONFIG,
         anruf=Anrufinfo(anruf_id="lokal", von="", an="", richtung="eingehend"),
         klasse=Klasse.UNBEKANNT,
-        notizbuch=Notizbuch(secrets.token_bytes(32), tempfile.mkdtemp(prefix="nami-test-")),
+        notizbuch=notizbuch,
         brain=BrainNichtVerbunden(),
         weiterleiten=_nichts,
         beenden=_nichts,

@@ -222,7 +222,8 @@ def test_verwaltung(tmp_path):
     c, _ = client(tmp_path)
     assert c.get("/verwaltung/nachrichten").status_code == 401
     assert c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer falsch"}).status_code == 401
-    assert c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer tok"}).json() == {"nachrichten": []}
+    antwort = c.get("/verwaltung/nachrichten", headers={"Authorization": "Bearer tok"}).json()
+    assert antwort["nachrichten"] == [] and antwort["vertrauen"] == "unvertrauenswuerdig"
     r = c.post("/verwaltung/anruf", json={"ziel": FREMD, "anlass": "x"}, headers={"Authorization": "Bearer tok"})
     assert r.status_code == 403
 
@@ -413,3 +414,17 @@ def test_sip_ausgehend_nur_registriert_und_erlaubt(tmp_path):
     assert c.post("/verwaltung/anruf", json={"ziel": FREMD, "anlass": "x"}, headers=kopf).status_code == 403
     assert c.post("/verwaltung/anruf", json={"ziel": KONTAKT, "anlass": "x"}, headers=kopf).status_code == 503
     assert z.ausgehend_heute[1] == 0  # nicht registriert zaehlt nicht aufs Tageslimit
+
+
+def test_unbekannte_hoechstens_drei_anrufe_pro_stunde(tmp_path, monkeypatch):
+    import telefon_agent.app as app_modul
+
+    _, z = client(tmp_path)
+    jetzt = [1000.0]
+    monkeypatch.setattr(app_modul.time, "time", lambda: jetzt[0])
+    assert [z.unbekannt_zu_oft(FREMD) for _ in range(4)] == [False, False, False, True]
+    assert z.unbekannt_zu_oft("+4930999") is False  # andere Nummer zaehlt getrennt
+    # Unterdrueckte Nummern teilen sich ein Konto ("anonym")
+    assert [z.unbekannt_zu_oft("anonym") for _ in range(4)] == [False, False, False, True]
+    jetzt[0] += 3601  # nach einer Stunde wieder frei
+    assert z.unbekannt_zu_oft(FREMD) is False
