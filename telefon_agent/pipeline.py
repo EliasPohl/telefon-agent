@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket
+from loguru import logger
 
 from .kern.gespraech import PIN_HINWEIS, Sitzung, ansage, begruessung, pin_taste, systemanweisung, werkzeuge
 from .kern.kosten import Mengen
@@ -100,6 +101,7 @@ async def gespraech_fuehren(
     datenverzeichnis: str = "",
     bei_antwort=None,
     messwerte: Messwerte | None = None,
+    bei_start=None,
 ) -> Messwerte:
     """Gemeinsamer Ablauf fuer Telefon und Browser. Gibt die Messwerte des Gespraechs zurueck."""
     from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -174,6 +176,16 @@ async def gespraech_fuehren(
         await worker.queue_frames([EndFrame()])
 
     sitzung.beenden = beenden
+
+    if bei_start:
+        # SIP: erst annehmen bzw. waehlen, wenn die Pipeline laeuft, sonst geht die Begruessung verloren
+        @worker.event_handler("on_pipeline_started")
+        async def gestartet(_worker, _frame):
+            try:
+                await bei_start()
+            except Exception as fehler:
+                logger.warning(f"Anruf nicht zustande gekommen: {type(fehler).__name__}")
+                await beenden()
 
     @transport.event_handler("on_client_connected")
     async def verbunden(_transport, _client):
@@ -251,3 +263,44 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
         if latenzbuch is not None:
             latenzbuch.anruf_ablegen(m.runden_ms, m.erste_ms, m.stufen)
     return call_sid
+
+
+async def sip_anruf_fuehren(transport, sitzung: Sitzung, dienste: Sprachdienste, start, latenzbuch=None, kostenbuch=None) -> None:
+    """Fuehrt ein SIP-Gespraech bis zum Ende. ``start`` nimmt an bzw. waehlt, sobald die Pipeline laeuft."""
+    import asyncio
+
+    k = sitzung.konfig
+
+    async def ende(*_args) -> None:
+        await sitzung.beenden()
+
+    # Nicht zustande gekommen (besetzt, aufgelegt beim Klingeln): sonst liefe die Pipeline ewig
+    for ereignis in ("on_dialout_stopped", "on_dialout_error", "on_dialin_stopped", "on_dialin_error"):
+        transport.add_event_handler(ereignis, ende)
+
+    beginn = time.monotonic()
+    m = Messwerte()
+    try:
+        await asyncio.wait_for(
+            gespraech_fuehren(
+                transport,
+                sitzung,
+                dienste,
+                rate_ein=TELEFON_RATE_EIN,
+                rate_aus=TELEFON_RATE_EIN,  # SIP kann HD (G.722, 16 kHz); bei 8 kHz rechnet der Transport einmal um
+                datenverzeichnis=k.datenverzeichnis,
+                messwerte=m,
+                bei_start=start,
+            ),
+            MAX_GESPRAECH_SEKUNDEN,
+        )
+    except TimeoutError:
+        logger.warning("Anruf nach Hoechstdauer beendet")
+    finally:
+        dauer = time.monotonic() - beginn
+        if kostenbuch is not None:
+            m.mengen.stt_sekunden = dauer
+            art = "sip_ausgehend" if sitzung.anruf.richtung == "ausgehend" else "sip"
+            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, art, dauer)
+        if latenzbuch is not None:
+            latenzbuch.anruf_ablegen(m.runden_ms, m.erste_ms, m.stufen)

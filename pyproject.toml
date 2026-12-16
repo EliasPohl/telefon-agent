@@ -5,6 +5,7 @@ description = "Eigener Telefon-Agent mit Claude Haiku, laeuft als Container in O
 requires-python = ">=3.12"
 dependencies = [
   "pipecat-ai[anthropic,deepgram,silero,websocket]==1.18.0",
+  "pipecat-ai[sip]==1.18.0; sys_platform == 'linux'",  # baresip gibt es nur fuer Linux; lokal unter Windows ohne SIP
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",

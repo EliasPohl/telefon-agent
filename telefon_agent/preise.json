@@ -16,6 +16,8 @@
   },
   "telefonie_je_minute": {
     "browser": {"preis": 0.0, "quelle": "lokaler Test, kein Telefonnetz"},
+    "sip": {"preis": 0.0, "quelle": "sipload free, eingehend: kein Minutenpreis genannt (sipload.de Preisuebersicht, 2026-12-16); Jahresgebuehr nicht eingerechnet"},
+    "sip_ausgehend": {"preis": 0.16, "quelle": "sipload free, abgehend Handy 13,8 ct/Min (Festnetz 1,38 ct), in USD gerundet, Obergrenze; sipload.de 2026-12-16"},
     "twilio": {"preis": 0.0085, "quelle": "UNGEPRUEFT, Twilio-Eingang; vor Nutzung auf twilio.com/voice/pricing pruefen"}
   }
 }

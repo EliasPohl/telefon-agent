@@ -40,7 +40,17 @@ class Konfig:
     tts_stimme: str = ""
     tts_referenz_wav: str = ""  # Pfad, fuer pocket/qwen3
 
-    # Telefonie (Twilio Media Streams ueber WebSocket)
+    # Telefonie: sip (beliebiger SIP-Anbieter, Standard) | twilio
+    telefonie_anbieter: str = "sip"
+    sip_server: str = ""
+    sip_port: int = 5060
+    sip_benutzer: str = ""
+    sip_passwort: str = ""
+    sip_nummer: str = ""  # eigene Rufnummer, nur fuer die Anzeige als Absender
+    sip_stun: str = ""  # z. B. stun.anbieter.de:3478; leer = ohne STUN (nur ohne NAT)
+    sip_transport: str = "udp"  # udp | tcp | tls
+
+    # Twilio (Media Streams ueber WebSocket), nur bei TELEFONIE_ANBIETER=twilio
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_nummer: str = ""
@@ -83,6 +93,14 @@ class Konfig:
             deepgram_host=os.getenv("DEEPGRAM_HOST", "api.eu.deepgram.com"),
             tts_stimme=os.getenv("TTS_STIMME", ""),
             tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
+            telefonie_anbieter=os.getenv("TELEFONIE_ANBIETER", "sip"),
+            sip_server=os.getenv("SIP_SERVER", "").strip(),
+            sip_port=_zahl("SIP_PORT", 5060),
+            sip_benutzer=os.getenv("SIP_BENUTZER", "").strip(),
+            sip_passwort=os.getenv("SIP_PASSWORT", ""),
+            sip_nummer=os.getenv("SIP_NUMMER", "").strip(),
+            sip_stun=os.getenv("SIP_STUN", "").strip(),
+            sip_transport=os.getenv("SIP_TRANSPORT", "udp").strip().lower() or "udp",
             twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
             twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
             twilio_nummer=os.getenv("TWILIO_NUMMER", ""),
@@ -107,8 +125,10 @@ class Konfig:
         fehlt = []
         if not self.anthropic_api_key:
             fehlt.append("ANTHROPIC_API_KEY")
-        if not self.twilio_auth_token:
+        if self.telefonie_anbieter == "twilio" and not self.twilio_auth_token:
             fehlt.append("TWILIO_AUTH_TOKEN")
+        if self.telefonie_anbieter == "sip":
+            fehlt += [n for n, w in (("SIP_SERVER", self.sip_server), ("SIP_BENUTZER", self.sip_benutzer), ("SIP_PASSWORT", self.sip_passwort)) if not w]
         if self.stt_anbieter == "deepgram" and not self.deepgram_api_key:
             fehlt.append("DEEPGRAM_API_KEY")
         if not self.verwaltung_token:
