@@ -227,6 +227,137 @@ Die Maschine ist für die bezahlte Zeit gemietet. Verlängern mit
 
 ---
 
+# Handy als Gateway (kostenlos, eigene Nummer)
+
+Statt einer gekauften SIP-Nummer kann dein eigenes Android-Handy Anrufe an Nami
+weiterreichen: Die App [android-voice-sip-agent](https://github.com/sparkcyf/android-voice-sip-agent)
+(Open Source, GPL) nimmt Mobilfunkanrufe an und gibt sie per SIP an Nami weiter, in beide
+Richtungen. Nami läuft dafür auf deinem PC (oder später auf einem eigenen Server), nicht in
+der Enklave: Die Enklave nimmt kein UDP an, der Ton braucht es aber.
+
+So hängt es zusammen:
+
+```
+Anrufer ──Mobilfunk──▶ Handy (App + Shizuku) ──Tailscale (SIP/TLS, Ton SRTP)──▶ Nami auf dem PC
+```
+
+**Ehrlich vorweg:** Ein Galaxy S23+ mit Android 16 / One UI 8 ist für die App nicht getestet.
+Getestet und mit Ton in beide Richtungen ist ein Galaxy A15 mit Android 16. Ob die
+Aufnahme des Anruftons klappt, hängt vom Gerät ab (ein Redmi mit Android 16 lieferte vom
+Anrufer nur Stille). Darum zuerst Schritt 1, bevor du irgendetwas anderes einrichtest.
+Auch Anrufe nur über Mobilfunk (Handy nicht im WLAN) sind laut App noch nicht geprüft.
+
+## 1. Machbarkeitstest (zuerst, ca. 15 Minuten)
+
+1. **Samsung vorbereiten:**
+   - *Einstellungen → Telefoninfo → Softwareinformationen* → 7× auf *Buildnummer* tippen.
+   - *Einstellungen → Sicherheit und Datenschutz → Auto Blocker* → **aus**
+     (sonst blockiert er Debugging und die Installation der App).
+   - *Einstellungen → Entwickleroptionen* → *USB-Debugging* an, *Wireless-Debugging* an.
+2. **Shizuku** aus dem Play Store installieren. In Shizuku *Kopplung* starten, dann unter
+   *Wireless-Debugging → Gerät mit Kopplungscode koppeln* den Code in die
+   Shizuku-Benachrichtigung tippen und in Shizuku *Start* wählen.
+3. **Die App** (APK aus den Releases der GitHub-Seite oben) installieren und öffnen.
+   Unter *Health* auf *Grant Shizuku* tippen. Der Status muss zeigen, dass der Anrufton
+   abgegriffen werden kann (`isPstnCallAudioInterceptable` = ja).
+4. **Ton einstellen:** *Cellular audio* auf **Direct telephony**,
+   *Mute call audio on this phone* **aus**, speichern. Nur diese Kombination lieferte auf
+   allen bisher getesteten Geräten Ton in beide Richtungen.
+5. **Testanruf:** Mit dem Test der App (oder einem SIP-Programm am PC im selben WLAN) einen
+   Anruf führen und prüfen: **Beide Seiten müssen sich hören.**
+
+Hört eine Seite nichts, hier aufhören: Dann blockiert das Handy den Anrufton, und der Rest
+lohnt sich nicht. Nimm dann eine SIP-Nummer (Abschnitt 8 oben).
+
+## 2. Dauerbetrieb am Handy
+
+- *Einstellungen → Akku → Hintergrundnutzungslimits → Nie in Standby versetzte Apps*:
+  Shizuku, die App und Tailscale eintragen. Zusätzlich je App unter *Apps → … → Akku*
+  „Nicht eingeschränkt“.
+- *Einstellungen → Gerätewartung*: automatische Optimierung bzw. automatischen Neustart aus.
+- **Nach jedem Neustart des Handys** Shizuku neu starten (Wireless-Debugging geht nur im
+  WLAN, also zu Hause) und die App einmal öffnen. Sonst bleibt sie bei „Shizuku not running“.
+- Achtung bei Updates auf One UI 8.5: Dort gibt es Berichte, dass Shizuku hängen bleibt.
+
+## 3. Tunnel: Tailscale (kostenlos, auch unterwegs)
+
+Tailscale verbindet Handy und Nami verschlüsselt, im WLAN wie im Mobilfunk. Am Router und in
+der Windows-Firewall musst du nichts freigeben, auch nicht bei DS-Lite. Kostenlos ist der
+Personal-Plan (privat, bis 6 Nutzer). Die Installation machst du selbst:
+
+1. Auf [login.tailscale.com](https://login.tailscale.com) ein Konto anlegen.
+2. Unter *Settings → Keys* einen Auth-Key erzeugen und in die `.env` als
+   `TAILSCALE_AUTHKEY` eintragen. Damit meldet sich Namis Container selbst an.
+3. Am Handy Tailscale aus dem Play Store installieren und mit demselben Konto anmelden.
+   Kein Exit-Node. Unter *Einstellungen → Verbindungen → Weitere Verbindungseinstellungen →
+   VPN → Zahnrad bei Tailscale* **„Always-on VPN“ an**, **„Verbindungen ohne VPN blockieren“
+   aus** (sonst verlieren andere Apps das Internet).
+
+Die App selbst nutzt kein VPN, der eine VPN-Platz unter Android bleibt also für Tailscale.
+Ob Handy und PC direkt verbunden sind (gut für den Ton) oder über einen Ausweich-Server
+(mehr Verzögerung, mögliche Ruckler), zeigt die Tailscale-App bzw. `tailscale status`
+mit „direct“ oder „relay“.
+
+## 4. Nami starten
+
+Voraussetzung: Docker Desktop läuft. In der `.env` brauchst du `ANTHROPIC_API_KEY`,
+`DEEPGRAM_API_KEY`, `EIGENTUEMER_PIN`, `EIGENTUEMER_NUMMERN` und `TAILSCALE_AUTHKEY`.
+Den Rest erledigt das Skript:
+
+```powershell
+.\nami-telefon-start.ps1
+```
+
+Es erzeugt fehlende Zufallswerte (`SIP_GATEWAY_PASSWORT`, `LOKALER_SCHLUESSEL_HEX`) nur in
+der `.env`, baut und startet Nami samt Tailscale (`compose.zuhause.yaml`) und zeigt am Ende:
+SIP-Adresse (die Tailscale-Adresse von Nami), den SHA-256-Fingerabdruck des Zertifikats und
+ob Nami und das Handy angemeldet sind. Mit `-Autostart` startet es bei jeder
+Windows-Anmeldung mit, mit `-Stopp` hält es an.
+
+Beim ersten Bau lädt Docker das Python-Grundimage und Pakete (einige GB, einmalig).
+
+## 5. Die App mit Nami verbinden
+
+In der App unter den SIP-Einstellungen:
+
+| Feld | Wert |
+|---|---|
+| Server | die vom Skript gezeigte Adresse (`100.x.y.z`), Port `5061` |
+| Transport | TLS |
+| Benutzer / Passwort | `SIP_GATEWAY_BENUTZER` / `SIP_GATEWAY_PASSWORT` aus der `.env` |
+| tlsVerify | an |
+| tlsCa | Inhalt der Datei `nami-sip-zertifikat.pem` (liegt nach dem Start im Projektordner) |
+| srtp | mandatory |
+
+Prüfen: Der Fingerabdruck in der App muss dem vom Skript gezeigten entsprechen. Danach zeigt
+`http://127.0.0.1:8080/gesund` am PC `"gateway_angemeldet": true`.
+
+**Enger machen (empfohlen):** Nami nimmt Verbindungen nur aus dem Heimnetz und aus Tailscale
+(`100.64.0.0/10`) an. Weil `100.64.0.0/10` auch das Netz mancher Internetanbieter ist, trage
+in der `.env` die Tailscale-Adresse des Handys ein: `SIP_ERLAUBTE_NETZE=100.x.y.z/32`.
+
+## Wie es sich verhält
+
+- **Eingehend:** Die Nummer des Anrufers kommt vom Handy (`P-Asserted-Identity`) und zählt
+  wie bisher: deine Nummern als Eigentümer (mit Tasten-PIN), alle anderen als unbekannt,
+  höchstens 3 Anrufe je Nummer und Stunde.
+- **Abgehend:** Nami lässt das Handy wählen (`X-VSA-Dial`), weiterhin nur Nummern aus
+  `ANRUF_ZIELE_ERLAUBT` und höchstens 5 pro Tag. Notrufnummern wählt die App nie.
+- **Ein Gespräch gleichzeitig:** Das Handy kann nur eins, Nami auch.
+- **Weiterleiten** an eine andere Nummer geht in diesem Modus (noch) nicht.
+- Läuft der PC nicht, nimmt das Handy wieder normal ab.
+
+## Später: eigener Server statt PC
+
+Derselbe Aufbau läuft auf jedem Linux-Server mit Docker (`compose.zuhause.yaml`, gleiche
+`.env`), dann darf der PC aus sein. Geprüft wurde Oracle Cloud „Always Free“ (Frankfurt,
+2 ARM-Kerne, 12 GB): technisch passend (alle Teile gibt es für ARM, Sprachausgabe dort
+besser über Deepgram), aber mit Haken: Kreditkarte nötig, Server mit wenig Last können
+nach 7 Tagen zurückgenommen werden, freie Plätze in Frankfurt sind oft knapp, und der Ton
+läge in einer fremden VM. Darum zuerst der PC zu Hause.
+
+---
+
 # S2 und S3: Brain anbinden
 
 Danach kann Nami für dich (nur nach PIN) im Brain suchen, und jede

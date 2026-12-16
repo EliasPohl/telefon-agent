@@ -131,7 +131,7 @@ def test_sip_ende_zu_ende(tmp_path):
         assert sip.registriert, sip.fehler
 
         # Eingehend: Anrufer waehlt Nami, hoert den Ton, tippt die PIN
-        anrufer = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
+        anrufer = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG, expose_headers=("P-Asserted-Identity", "X-VSA-Dial"))  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
         await anrufer.connect()
         await anrufer.dial(f"sip:nami@{ip}:5070")
         await anrufer.wait_established(10)
@@ -149,7 +149,7 @@ def test_sip_ende_zu_ende(tmp_path):
         await anrufer.disconnect()
 
         # Ausgehend: Nami ruft den Anrufer an
-        gerufen = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
+        gerufen = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30, transport=TRANSPORT, media_encryption=VERSCHLUESSELUNG, expose_headers=("P-Asserted-Identity", "X-VSA-Dial"))  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
 
         angenommen = asyncio.Event()
 
