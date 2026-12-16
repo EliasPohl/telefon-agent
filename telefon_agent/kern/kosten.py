@@ -63,10 +63,13 @@ class Kostenbuch:
             f.write(json.dumps(eintrag) + "\n")
         return eintrag
 
+    def eintraege(self) -> list[dict]:
+        if not self._datei.exists():
+            return []
+        return [json.loads(z) for z in self._datei.read_text(encoding="utf-8").splitlines() if z.strip()]
+
     def auswertung(self, jetzt: float | None = None, letzte: int = 10) -> dict:
-        eintraege = []
-        if self._datei.exists():
-            eintraege = [json.loads(z) for z in self._datei.read_text(encoding="utf-8").splitlines() if z.strip()]
+        eintraege = self.eintraege()
         t = time.localtime(jetzt or time.time())
         heute = time.strftime("%Y-%m-%d", t)
         monat = time.strftime("%Y-%m", t)
