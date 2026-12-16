@@ -1,13 +1,13 @@
 {
   "stand": "2026-12-16",
-  "hinweis": "Feste Gebuehren, Gratis-Stufen und Links je Dienst. Laufende Preise je Minute/Token stehen in preise.json.",
+  "hinweis": "Feste Gebühren, Gratis-Stufen und Links je Dienst. Laufende Preise je Minute/Token stehen in preise.json.",
   "dienste": {
     "anthropic": {
       "name": "Claude API",
       "rolle": "Gehirn (Haiku)",
       "teile": ["llm"],
       "fix": [],
-      "gratis": "Guthaben aus dem Max-Abo; Restguthaben gibt die API nicht heraus, nur die Kosten (Admin-/persoenlicher Schluessel).",
+      "gratis": "Guthaben aus dem Max-Abo; Restguthaben gibt die API nicht heraus, nur die Kosten (Admin-/persönlicher Schlüssel).",
       "konsole": "https://platform.claude.com/settings/billing",
       "quelle": "platform.claude.com/docs/en/manage-claude/usage-cost-api (16.12.2026)"
     },
@@ -16,7 +16,7 @@
       "rolle": "Spracherkennung (Nova-3), wahlweise Stimme (Aura-2)",
       "teile": ["stt", "tts:deepgram"],
       "fix": [],
-      "gratis": "Startguthaben fuer Neukunden; Rest liefert GET /v1/projects/{id}/balances.",
+      "gratis": "Startguthaben für Neukunden; Rest liefert GET /v1/projects/{id}/balances.",
       "konsole": "https://console.deepgram.com/billing",
       "quelle": "developers.deepgram.com/reference/manage/billing/list (16.12.2026)"
     },
@@ -33,18 +33,18 @@
       "name": "sipload free",
       "rolle": "Deutsche Ortsnummer per SIP (geplant)",
       "teile": ["telefonie:sip", "telefonie:sipload"],
-      "fix": [{"betrag": 14.99, "waehrung": "EUR", "je": "jahr", "was": "Jahresgebuehr, im 1. Jahr durch Startguthaben gedeckt", "ab": "2027-12-16"}],
-      "gratis": "1. Jahr 0 EUR. Abgehend 1,38 ct/Min Festnetz, 13,8 ct/Min Handy. Kuendigen 30 Tage vor Ablauf (Erinnerung 1.11.2027).",
+      "fix": [{"betrag": 14.99, "waehrung": "EUR", "je": "jahr", "was": "Jahresgebühr, im 1. Jahr durch Startguthaben gedeckt", "ab": "2027-12-16"}],
+      "gratis": "1. Jahr 0 EUR. Abgehend 1,38 ct/Min Festnetz, 13,8 ct/Min Handy. Kündigen 30 Tage vor Ablauf (Erinnerung 1.11.2027).",
       "konsole": "https://sipload.de/",
-      "quelle": "sipload.de/telefonanschluesse/preisuebersicht.html (Brain-Recherche 16.12.2026)"
+      "quelle": "sipload.de/telefonanschluesse/preisübersicht.html (Brain-Recherche 16.12.2026)"
     },
     "oasis": {
       "name": "Oasis ROFL",
       "rolle": "Rechner in der Enklave",
       "teile": [],
       "fix": [{"betrag": 0.0, "waehrung": "USD", "je": "monat", "was": "Testnetz (TEST-Token vom Faucet)", "netz": "testnet"},
-              {"betrag": 45.0, "waehrung": "USD", "je": "monat", "was": "Mainnet, geschaetzt 40-50 $", "netz": "mainnet"}],
-      "gratis": "Testnetz kostenlos, Maschine laeuft befristet und muss verlaengert werden.",
+              {"betrag": 45.0, "waehrung": "USD", "je": "monat", "was": "Mainnet, geschätzt 40-50 $", "netz": "mainnet"}],
+      "gratis": "Testnetz kostenlos, Maschine läuft befristet und muss verlängert werden.",
       "konsole": "https://explorer.oasis.io/testnet/sapphire",
       "quelle": "Brain: Bewertung - Schritt 4 verteilte Enklave F8 (15.12.2026)"
     },
@@ -53,7 +53,7 @@
       "rolle": "Fertiger Telefon-Agent (alte Nami, US-Nummer)",
       "teile": [],
       "fix": [{"betrag": 0.99, "waehrung": "USD", "je": "monat", "was": "US-Nummer"}],
-      "gratis": "10 $ Test-Guthaben fuer Anrufe, dazu 25 $ Gratis-Tests im Monat (Text/Simulation). Rest liefert GET /v1/billing.",
+      "gratis": "10 $ Test-Guthaben für Anrufe, dazu 25 $ Gratis-Tests im Monat (Text/Simulation). Rest liefert GET /v1/billing.",
       "konsole": "https://app.thunderphone.com/zeus/billing",
       "quelle": "thunderphone.com/docs/api-reference/billing (16.12.2026)"
     }
