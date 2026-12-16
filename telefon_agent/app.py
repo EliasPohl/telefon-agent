@@ -9,10 +9,12 @@ Routen
   GET  /verwaltung/nachrichten  Nachrichten lesen (entschluesselt nur in der Enklave)
   GET  /verwaltung/latenz       S1: Antwortzeiten (Median, 95. Perzentil), nur Zahlen
   GET  /verwaltung/kosten       Kosten heute/Monat/gesamt und die letzten Gespraeche, nur Zahlen
+  GET  /verwaltung/kosten/dienste  Kosten je Dienst: eigene Zaehlung, echte Anbieterzahlen, Gratis-Rest, Grundgebuehren
 """
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import secrets
 import sys
@@ -25,6 +27,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from .adapter.brain_stub import BrainNichtVerbunden
+from .adapter.abrechnung import Kostenstelle, Zugaenge
 from .adapter.brain_tunnel import BrainTunnel
 from .adapter.schluessel import LokalSchluessel, RoflSchluessel
 from .adapter.sprachdienste import Sprachdienste
@@ -62,6 +65,7 @@ class Zustand:
     dienste: object
     latenzbuch: Latenzbuch | None = None
     kostenbuch: Kostenbuch | None = None
+    kostenstelle: Kostenstelle | None = None
     udp: dict | None = None  # Ergebnis der STUN-Probe, einmal je Start
     tunnel_fp: str = ""
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
@@ -116,6 +120,7 @@ def zustand_aus_konfig(k: Konfig) -> Zustand:
         fp = ts.fingerabdruck()
         schluessel.metadaten_setzen({METADATEN_SCHLUESSEL: fp})
         brain = BrainTunnel(ts, k.brain_schluessel_oeffentlich)
+    kb = Kostenbuch(k.datenverzeichnis)
     return Zustand(
         konfig=k,
         notizbuch=Notizbuch(schluessel.datenschluessel("nachrichten"), k.datenverzeichnis),
@@ -123,7 +128,8 @@ def zustand_aus_konfig(k: Konfig) -> Zustand:
         brain=brain,
         dienste=Sprachdienste(k),
         latenzbuch=Latenzbuch(k.datenverzeichnis),
-        kostenbuch=Kostenbuch(k.datenverzeichnis),
+        kostenbuch=kb,
+        kostenstelle=Kostenstelle(kb, Zugaenge.aus_umgebung()),
         tunnel_fp=fp,
     )
 
@@ -254,6 +260,13 @@ def app_bauen(z: Zustand) -> FastAPI:
     async def kosten(authorization: str | None = Header(default=None)):
         verwaltung_pruefen(authorization)
         return z.kostenbuch.auswertung() if z.kostenbuch else {}
+
+    @app.get("/verwaltung/kosten/dienste")
+    async def kosten_dienste(authorization: str | None = Header(default=None), frisch: bool = False):
+        verwaltung_pruefen(authorization)
+        if not z.kostenstelle:
+            return {}
+        return await asyncio.to_thread(z.kostenstelle.bericht, frisch)
 
     return app
 

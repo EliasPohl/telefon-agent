@@ -258,3 +258,28 @@ python -m brain_bruecke starten bruecke.toml
 `https://<adresse>/gesund` zeigt dann `"brain_verbunden": true`.
 
 Wenn der Rechner aus ist, arbeitet Nami einfach als Mailbox weiter.
+
+## Kosten je Dienst
+
+Zeigt pro Dienst (Claude API, Deepgram, Twilio, sipload, Oasis ROFL, ThunderPhone), was gezählt wurde
+(heute, Monat, gesamt, je Gespräch) und was die Anbieter selbst melden (Monatskosten, Guthaben, Gratis-Rest),
+dazu feste Gebühren. Nur Beträge, keine Gesprächsinhalte, keine Schlüssel.
+
+- Kommandozeile: `.venv\Scripts\python.exe -m telefon_agent.kostenbericht` (liest `.env` und `lokal-daten\`)
+- Laufender Agent: `GET /verwaltung/kosten/dienste` mit `Authorization: Bearer <VERWALTUNG_TOKEN>`
+  (`?frisch=true` fragt die Anbieter sofort neu, sonst höchstens alle 10 Minuten)
+- Nami-Dashboard: `python werkzeuge\jarvis_kosten_einbau.py C:\Brain\nami\jarvis-code` (Kostenkarte „Je Dienst“, legt .alt-kosten-Sicherungen an)
+
+Optionale Schlüssel in `.env` (nur lesen):
+
+| Variable | Wofür | Woher |
+|---|---|---|
+| `ANTHROPIC_ADMIN_KEY` | Claude-Kosten des Kontos (Cost API). Nur Admin-Schlüssel, der persönliche `sk-ant-usr…` bekommt 401; das Konto muss dafür eine Organisation sein | Console → Settings → Admin keys |
+| `DEEPGRAM_ABRECHNUNG_KEY` | Deepgram-Restguthaben. Braucht Rolle Admin oder Owner, der normale Schlüssel bekommt 403 | Console → API Keys → Rolle Admin |
+| `ANTHROPIC_GUTHABEN` | Restguthaben schätzen, z. B. `72.00@2026-12-15` (Stand laut Console und Datum) | Console → Billing |
+| `DEEPGRAM_PROJEKT` | nur falls der Schlüssel mehrere Projekte sieht | Console → Projekt-ID |
+| `THUNDERPHONE_API_KEY` | Guthaben und Test-Guthaben der alten Nami (`sk_live_…`) | ThunderPhone → API Keys |
+| `ROFL_NETZ` | `testnet` (0 $) oder `mainnet` (~45 $/Monat geschätzt) | – |
+
+Die Claude API liefert kein Restguthaben, nur Kosten; Deepgram liefert das Restguthaben direkt.
+Feste Gebühren und Gratis-Stufen stehen mit Quelle in `telefon_agent/konten.json`.
