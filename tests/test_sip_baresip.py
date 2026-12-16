@@ -3,10 +3,10 @@
 Prueft ohne Zugangsdaten und ohne bezahlte Dienste: Registrierung, eingehender Anruf mit Ton,
 PIN ueber Telefontasten (RFC 4733) und ausgehender Anruf.
 """
-
 from __future__ import annotations
 
 import asyncio
+import socket
 import math
 import struct
 
@@ -24,6 +24,13 @@ from tests.sip_gegenstelle import starten  # noqa: E402
 from tests.test_kern import konfig  # noqa: E402
 
 RATE = 16000
+
+
+def eigene_ip() -> str:
+    """Nicht-Loopback-Adresse: baresip waehlt Loopback-Ziele nur mit net_interface (das muesste auch der Adapter setzen)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1", 9))  # UDP-connect sendet nichts
+        return s.getsockname()[0]
 
 
 def ton(sekunden: float) -> bytes:
@@ -83,10 +90,11 @@ def test_sip_ende_zu_ende(tmp_path):
     from pipecat.transports.sip.connection import SIPConnection
 
     async def ablauf():
-        gegenstelle = await starten()
+        ip = eigene_ip()
+        gegenstelle = await starten(ip)
         k = konfig(
             telefonie_anbieter="sip",
-            sip_server="127.0.0.1",
+            sip_server=ip,
             sip_port=5070,
             sip_benutzer="nami",
             sip_passwort="x",
@@ -110,9 +118,9 @@ def test_sip_ende_zu_ende(tmp_path):
         assert sip.registriert, sip.fehler
 
         # Eingehend: Anrufer waehlt Nami, hoert den Ton, tippt die PIN
-        anrufer = SIPConnection(user="anrufer", domain="127.0.0.1:5070", password="x", dtmf_mode="rtpevent")
+        anrufer = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
         await anrufer.connect()
-        await anrufer.dial("sip:nami@127.0.0.1:5070")
+        await anrufer.dial(f"sip:nami@{ip}:5070")
         await anrufer.wait_established(10)
         gehoert = 0
         for _ in range(100):
@@ -128,11 +136,14 @@ def test_sip_ende_zu_ende(tmp_path):
         await anrufer.disconnect()
 
         # Ausgehend: Nami ruft den Anrufer an
-        gerufen = SIPConnection(user="anrufer", domain="127.0.0.1:5070", password="x", dtmf_mode="rtpevent")
+        gerufen = SIPConnection(user="anrufer", domain=f"{ip}:5070", password="x", dtmf_mode="rtpevent", rtp_timeout=30)  # Laufzeit-Einstellungen wie im Adapter (eine SIP-Laufzeit je Prozess)
+
+        angenommen = asyncio.Event()
 
         @gerufen.event_handler("incoming")
         async def klingelt(v, _d):
             await v.answer()
+            angenommen.set()
 
         await gerufen.connect()
         ergebnisse.clear()
@@ -141,6 +152,7 @@ def test_sip_ende_zu_ende(tmp_path):
             await mini_gespraech(transport, sitzung_fuer(k, tmp_path, "ausgehend"), start, ergebnisse)
 
         nami_ruft = asyncio.create_task(sip.anruf_starten("anrufer", raus))
+        await asyncio.wait_for(angenommen.wait(), 10)  # wait_established braucht einen schon bestehenden Anruf
         await gerufen.wait_established(10)
         await gerufen.send_dtmf("0000#")
         await asyncio.wait_for(nami_ruft, 20)
