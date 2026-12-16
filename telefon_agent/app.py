@@ -163,7 +163,9 @@ def app_bauen(z: Zustand) -> FastAPI:
         from .pipeline import sip_anruf_fuehren
 
         if info is None:  # eingehend
-            von = sip_nummer(daten.get("sipFrom", ""))
+            # Handy-Gateway: die Nummer des Anrufers steht in P-Asserted-Identity, From ist das Gateway selbst
+            pai = (daten.get("sipHeaders") or {}).get("P-Asserted-Identity", "")
+            von = sip_nummer(pai if k.sip_modus == "server" else daten.get("sipFrom", ""))
             klasse = klasse_fuer(von, k.eigentuemer_nummern, k.kontakt_nummern)
             if (klasse is Klasse.UNBEKANNT and z.unbekannt_zu_oft(von or "anonym")) or k.fehlende_pflichtwerte():
                 await transport.connection.reject(486)
@@ -187,7 +189,7 @@ def app_bauen(z: Zustand) -> FastAPI:
 
     @asynccontextmanager
     async def lebenszeit(_app):
-        if z.sip is not None and k.sip_server:
+        if z.sip is not None and (k.sip_server or k.sip_modus == "server"):
             im_hintergrund(z.sip.bereitschaft(sip_gespraech))
         yield
         for aufgabe in list(z.aufgaben):
@@ -223,6 +225,7 @@ def app_bauen(z: Zustand) -> FastAPI:
             "telefonie": k.telefonie_anbieter,
             "sip_registriert": bool(z.sip and z.sip.registriert),
             "sip_fehler": z.sip.fehler if z.sip else "",
+            "gateway_angemeldet": z.sip.gateway_angemeldet if z.sip else None,  # nur SIP_MODUS=server
             "fehlt": k.fehlende_pflichtwerte(),
             "brain_verbunden": z.brain.verbunden(),
             "tunnel_fp": z.tunnel_fp,  # oeffentlich; das Brain prueft ihn gegen die Chain

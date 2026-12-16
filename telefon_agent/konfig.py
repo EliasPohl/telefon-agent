@@ -49,6 +49,14 @@ class Konfig:
     sip_nummer: str = ""  # eigene Rufnummer, nur fuer die Anzeige als Absender
     sip_stun: str = ""  # z. B. stun.anbieter.de:3478; leer = ohne STUN (nur ohne NAT)
     sip_transport: str = "udp"  # udp | tcp | tls
+    sip_srtp: bool = False  # SIP_SRTP=pflicht: jeder Anruf verschluesselt (SRTP), nur zusammen mit TLS sinnvoll
+    # SIP_MODUS=client: Nami meldet sich bei einem Anbieter an. server: ein Handy als Gateway meldet sich bei Nami an
+    sip_modus: str = "client"
+    sip_gateway_benutzer: str = ""
+    sip_gateway_passwort: str = ""
+    sip_server_adresse: str = ""  # Adresse, unter der das Handy Nami erreicht (Heimnetz oder Tunnel); leer = automatisch
+    sip_server_port: int = 5061
+    sip_erlaubte_netze: str = ""  # leer = Heimnetz-Bereiche und Tailscale (100.64.0.0/10)
 
     # Twilio (Media Streams ueber WebSocket), nur bei TELEFONIE_ANBIETER=twilio
     twilio_account_sid: str = ""
@@ -101,6 +109,13 @@ class Konfig:
             sip_nummer=os.getenv("SIP_NUMMER", "").strip(),
             sip_stun=os.getenv("SIP_STUN", "").strip(),
             sip_transport=os.getenv("SIP_TRANSPORT", "udp").strip().lower() or "udp",
+            sip_srtp=os.getenv("SIP_SRTP", "").strip().lower() in ("pflicht", "ja", "1", "srtp"),
+            sip_modus=os.getenv("SIP_MODUS", "").strip().lower() or "client",
+            sip_gateway_benutzer=os.getenv("SIP_GATEWAY_BENUTZER", "").strip(),
+            sip_gateway_passwort=os.getenv("SIP_GATEWAY_PASSWORT", ""),
+            sip_server_adresse=os.getenv("SIP_SERVER_ADRESSE", "").strip(),
+            sip_server_port=_zahl("SIP_SERVER_PORT", 5061),
+            sip_erlaubte_netze=os.getenv("SIP_ERLAUBTE_NETZE", "").strip(),
             twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
             twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
             twilio_nummer=os.getenv("TWILIO_NUMMER", ""),
@@ -127,7 +142,9 @@ class Konfig:
             fehlt.append("ANTHROPIC_API_KEY")
         if self.telefonie_anbieter == "twilio" and not self.twilio_auth_token:
             fehlt.append("TWILIO_AUTH_TOKEN")
-        if self.telefonie_anbieter == "sip":
+        if self.telefonie_anbieter == "sip" and self.sip_modus == "server":
+            fehlt += [n for n, w in (("SIP_GATEWAY_BENUTZER", self.sip_gateway_benutzer), ("SIP_GATEWAY_PASSWORT", self.sip_gateway_passwort)) if not w]
+        elif self.telefonie_anbieter == "sip":
             fehlt += [n for n, w in (("SIP_SERVER", self.sip_server), ("SIP_BENUTZER", self.sip_benutzer), ("SIP_PASSWORT", self.sip_passwort)) if not w]
         if self.stt_anbieter == "deepgram" and not self.deepgram_api_key:
             fehlt.append("DEEPGRAM_API_KEY")
