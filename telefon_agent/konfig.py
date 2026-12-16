@@ -93,7 +93,7 @@ class Konfig:
             deepgram_host=os.getenv("DEEPGRAM_HOST", "api.eu.deepgram.com"),
             tts_stimme=os.getenv("TTS_STIMME", ""),
             tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
-            telefonie_anbieter=os.getenv("TELEFONIE_ANBIETER", "sip"),
+            telefonie_anbieter=os.getenv("TELEFONIE_ANBIETER", "").strip().lower() or "sip",
             sip_server=os.getenv("SIP_SERVER", "").strip(),
             sip_port=_zahl("SIP_PORT", 5060),
             sip_benutzer=os.getenv("SIP_BENUTZER", "").strip(),

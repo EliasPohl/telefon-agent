@@ -4,14 +4,22 @@ Diese Schritte machst du selbst, weil sie Konten, Schlüssel oder Zustimmungen
 brauchen. Schlüssel und Telefonnummern gibst du nie in den Chat, sondern nur in
 dein eigenes Terminal.
 
-**Was es kostet:** Das Testnetz ist kostenlos (Test-Tokens). Twilio, Deepgram
-und Anthropic geben Startguthaben; für die Tests reichen wenige Dollar
-Anthropic-Guthaben. Nichts davon ist ein Abo.
+**Was es kostet:** Das Testnetz ist kostenlos (Test-Tokens). Deepgram und
+Anthropic geben Startguthaben; für die Tests reichen wenige Dollar
+Anthropic-Guthaben. Telefoniert wird über einen beliebigen SIP-Anbieter
+(Standard) oder optional über Twilio.
+
+> **Kündigen nicht vergessen:** Viele SIP-Anbieter sind im ersten Jahr kostenlos
+> und verlängern sich danach kostenpflichtig (z. B. sipload free: danach
+> 14,99 €/Jahr, Kündigung 30 Tage vor Ablauf). Trag dir den Kündigungstermin
+> gleich nach der Bestellung in den Kalender.
 
 ## Schnellstart (Windows, nach Schritt 5)
 
-1. In `.env` drei Werte einfügen: `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`,
-   `TWILIO_AUTH_TOKEN`. Die Twilio-Nummer holt das Skript selbst aus dem Konto.
+1. In `.env` einfügen: `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY` und die
+   SIP-Zugangsdaten deines Anbieters (`SIP_SERVER`, `SIP_BENUTZER`,
+   `SIP_PASSWORT`, `SIP_NUMMER`, bei Bedarf `SIP_STUN`; siehe Abschnitt 8).
+   Nur mit `TELEFONIE_ANBIETER=twilio`: stattdessen `TWILIO_AUTH_TOKEN`.
 2. Speichern.
 3. Ausführen:
 
@@ -20,8 +28,9 @@ powershell -ExecutionPolicy Bypass -File los.ps1
 ```
 
 Das Skript prüft die Formate (nur ok/falsch), setzt die Secrets, führt
-`rofl update` und `rofl deploy` aus (fragt nach dem Wallet-Passwort), setzt den
-Twilio-Webhook auf die Proxy-Adresse und wartet, bis `/gesund` antwortet.
+`rofl update` und `rofl deploy` aus (fragt nach dem Wallet-Passwort) und wartet,
+bis `/gesund` antwortet. Bei SIP meldet sich Nami selbst beim Anbieter an
+(`sip_registriert: true`); nur bei Twilio setzt es zusätzlich den Webhook.
 Mit `-Trocken` prüft es nur die Formate. Neu bauen unter Windows: `bauen-windows.ps1`.
 
 ## 1. Werkzeuge installieren (einmalig)
@@ -52,7 +61,8 @@ die App-Registrierung etwa 100 TEST. Bei Bedarf später nachfordern.
 |---|---|---|
 | Anthropic Console | Claude Haiku als Gehirn | API-Schlüssel |
 | Deepgram | Spracherkennung (200 $ Startguthaben) | API-Schlüssel |
-| Twilio | Telefonnummer und Anrufe | Account SID, Auth Token, eine Nummer |
+| SIP-Anbieter (Standard) | Telefonnummer und Anrufe | Server, Benutzer, Passwort, Nummer, ggf. STUN |
+| Twilio (optional) | Telefonnummer und Anrufe | Account SID, Auth Token, eine Nummer |
 
 Bei Twilio reicht für den Test das Probekonto mit einer günstigen US-Nummer.
 Im Probekonto kann der Agent nur verifizierte Nummern anrufen, und vor jedem
@@ -112,9 +122,15 @@ Nötig sind:
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic-Schlüssel |
 | `DEEPGRAM_API_KEY` | Deepgram-Schlüssel |
-| `TWILIO_ACCOUNT_SID` | beginnt mit `AC…` |
-| `TWILIO_AUTH_TOKEN` | Twilio Auth Token |
-| `TWILIO_NUMMER` | deine Twilio-Nummer, Format `+1…` |
+| `TELEFONIE_ANBIETER` | `sip` (Standard) oder `twilio` |
+| `SIP_SERVER`, `SIP_PORT` | Registrar des Anbieters, Port meist `5060` |
+| `SIP_BENUTZER`, `SIP_PASSWORT` | SIP-Zugangsdaten (nicht das Login fürs Kundenportal, falls verschieden) |
+| `SIP_NUMMER` | Rufnummer des SIP-Kontos, Format `+49…` |
+| `SIP_STUN` | STUN-Server des Anbieters, z. B. `stun.anbieter.de:3478` (darf leer sein) |
+| `SIP_TRANSPORT` | `udp` (Standard), `tcp` oder `tls` |
+| `TWILIO_ACCOUNT_SID` | nur für Twilio: beginnt mit `AC…` |
+| `TWILIO_AUTH_TOKEN` | nur für Twilio: Auth Token |
+| `TWILIO_NUMMER` | nur für Twilio: deine Twilio-Nummer, Format `+1…` |
 | `EIGENTUEMER_NUMMERN` | deine eigene Handynummer, Format `+49…` |
 | `KONTAKT_NUMMERN` | bekannte Nummern, mit Komma getrennt (darf leer sein) |
 | `ANRUF_ZIELE_ERLAUBT` | Nummern, die der Agent anrufen darf (nur Leute, die zugestimmt haben) |
@@ -148,12 +164,19 @@ selbst, ein Neustart ist nicht nötig.
 Prüfen: `https://<adresse>/gesund` im Browser öffnen. `"fehlt": []` heißt,
 alles ist gesetzt.
 
-## 8. Twilio verbinden
+## 8. Telefon verbinden
 
-In der Twilio-Konsole bei deiner Nummer unter *Voice → A call comes in*:
+**SIP (Standard):** Nichts weiter zu tun. Nami meldet sich mit den
+`SIP_*`-Werten beim Anbieter an und hält die Anmeldung. Prüfen:
+`https://<adresse>/gesund` zeigt `"sip_registriert": true`. Steht dort
+`false`, nennt `sip_fehler` den Grund (meist Benutzer oder Passwort falsch).
+Die PIN geht über die Tasten (RFC 4733), ausgehende Anrufe nur an
+`ANRUF_ZIELE_ERLAUBT` und im Tageslimit.
+
+**Twilio (optional, `TELEFONIE_ANBIETER=twilio`):** In der Twilio-Konsole bei deiner Nummer unter *Voice → A call comes in*:
 Webhook, `https://<adresse>/twilio/anruf`, Methode `POST`. Speichern.
 
-Jetzt die Twilio-Nummer anrufen. Nami meldet sich, sagt dass sie eine KI ist,
+Jetzt Namis Nummer anrufen. Nami meldet sich, sagt dass sie eine KI ist,
 und nimmt eine Nachricht auf.
 
 ## 9. Nachrichten und Messwerte abrufen
