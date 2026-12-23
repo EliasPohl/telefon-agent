@@ -10,6 +10,8 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import zeit
+
 PREISE_DATEI = Path(__file__).resolve().parent.parent / "preise.json"
 
 
@@ -70,14 +72,13 @@ class Kostenbuch:
 
     def auswertung(self, jetzt: float | None = None, letzte: int = 10) -> dict:
         eintraege = self.eintraege()
-        t = time.localtime(jetzt or time.time())
-        heute = time.strftime("%Y-%m-%d", t)
-        monat = time.strftime("%Y-%m", t)
+        heute = zeit.tag(jetzt)
+        monat = heute[:7]
 
         def summe(auswahl) -> float:
             return round(sum(e["kosten"]["summe"] for e in auswahl), 6)
 
-        tag = lambda e: time.strftime("%Y-%m-%d", time.localtime(e["zeit"]))  # noqa: E731
+        tag = lambda e: zeit.tag(e["zeit"])  # noqa: E731
         return {
             "waehrung": self.preise.get("waehrung", "USD"),
             "preise_stand": self.preise.get("stand", ""),

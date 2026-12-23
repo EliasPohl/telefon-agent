@@ -7,8 +7,9 @@ die Gespraeche aus dem Kostenbuch (kosten.jsonl), feste Gebuehren aus konten.jso
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
+
+from . import zeit
 
 KONTEN_DATEI = Path(__file__).resolve().parent.parent / "konten.json"
 
@@ -67,9 +68,9 @@ def fixkosten(d: dict, umgebung: dict) -> list[dict]:
 def uebersicht(eintraege: list[dict], anbieter: dict[str, dict], konten: dict, umgebung: dict | None = None,
                jetzt: float | None = None, letzte: int = 10) -> dict:
     umgebung = umgebung or {}
-    t = time.localtime(jetzt or time.time())
-    heute, monat = time.strftime("%Y-%m-%d", t), time.strftime("%Y-%m", t)
-    tag = lambda e: time.strftime("%Y-%m-%d", time.localtime(e["zeit"]))  # noqa: E731
+    heute = zeit.tag(jetzt)
+    monat = heute[:7]
+    tag = lambda e: zeit.tag(e["zeit"])  # noqa: E731
 
     gezaehlt: dict[str, dict[str, float]] = {}
     for e in eintraege:
