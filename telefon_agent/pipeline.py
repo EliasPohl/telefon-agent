@@ -180,11 +180,16 @@ def pin_prozessor(sitzung: Sitzung, ergebnis_melden, toene: bool = False):
         def __init__(self):
             super().__init__()
             self.toene = toene
+            self.gemeldet = False
             self.erkennung: Tastenerkennung | None = None
 
         async def _taste(self, taste: str) -> None:
+            if not self.gemeldet:
+                self.gemeldet = True
+                logger.warning(f"Erste Telefontaste erkannt ({'am Ton' if self.toene else 'als Ereignis'})")  # nie welche
             ergebnis = pin_taste(sitzung, taste)
             if ergebnis:
+                logger.warning(f"PIN-Eingabe: {ergebnis}")
                 await ergebnis_melden(ergebnis)
 
         async def process_frame(self, frame, direction):
