@@ -149,3 +149,25 @@ def test_sip_ausgehend_zaehlt_zum_sip_anbieter():
     eintrag = {"telefonie": "sip_ausgehend", "kosten": {"telefonie": 0.16, "llm": 0.01}}
     teile = dienst_der_teile(konten_laden(), eintrag)
     assert "sonstiges" not in teile and teile.get("sipload") == 0.16
+
+
+def test_tagessumme_in_ortszeit(tmp_path, monkeypatch):
+    """Anruf um 0:30 Uhr Berliner Zeit zaehlt zum neuen Tag, auch wenn der Container in UTC laeuft."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from telefon_agent.kern.kosten import Kostenbuch, Mengen
+    from telefon_agent.kern.kostenuebersicht import konten_laden, uebersicht
+
+    monkeypatch.setenv("ZEITZONE", "Europe/Berlin")
+    monkeypatch.setenv("TZ", "UTC")
+    berlin = ZoneInfo("Europe/Berlin")
+    anruf = datetime(2026, 12, 24, 0, 30, tzinfo=berlin).timestamp()   # 23.12. 23:30 UTC
+    spaeter = datetime(2026, 12, 24, 9, 0, tzinfo=berlin).timestamp()
+    kb = Kostenbuch(str(tmp_path))
+    kb.gespraech_ablegen(Mengen(stt_sekunden=60), "claude-haiku-5-5", "qwen3", "sip", 60, jetzt=anruf)
+
+    a = kb.auswertung(jetzt=spaeter)
+    assert a["heute"] == a["gesamt"] > 0
+    u = uebersicht(kb.eintraege(), {}, konten_laden(), jetzt=spaeter)
+    assert u["gezaehlt_summe"]["heute"] == u["gezaehlt_summe"]["gesamt"] > 0
