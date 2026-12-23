@@ -8,6 +8,7 @@ Unbekannte koennen nur eine Nachricht hinterlassen (ein "Antrag"), nie etwas aus
 from __future__ import annotations
 
 import hmac
+import time
 from enum import Enum
 
 
@@ -33,10 +34,30 @@ TABELLE: dict[str, tuple[Recht, Recht, Recht, Recht]] = {
     "an_eigentuemer_weiterleiten": (_N, _B, _N, _N),
     "brain_suche": (_J, _N, _N, _N),
     "nachrichten_vorlesen": (_J, _N, _N, _N),
+    "spam_abweisen": (_N, _N, _J, _N),  # bekannte Kontakte gelten nie als Spam
     "anruf_beenden": (_J, _J, _J, _J),
 }
 
 _SPALTE = {Klasse.EIGENTUEMER: 0, Klasse.KONTAKT: 1, Klasse.UNBEKANNT: 2, Klasse.ANGERUFENER: 3}
+
+
+class PinSperre:
+    """Fehlversuche ueber alle Anrufe. Die Grenze je Anruf reicht nicht: Wer oft genug mit wechselnder Nummer
+    anruft, koennte eine vierstellige PIN sonst durchprobieren."""
+
+    # shortcut: nur im Speicher, ein Neustart setzt zurueck; auf Platte, falls Neustarts von aussen ausloesbar werden
+    MAX_FEHLER = 6
+    SEKUNDEN = 24 * 3600
+
+    def __init__(self):
+        self._fehler: list[float] = []
+
+    def fehlversuch(self) -> None:
+        self._fehler.append(time.time())
+
+    def gesperrt(self) -> bool:
+        self._fehler = [t for t in self._fehler if time.time() - t < self.SEKUNDEN]
+        return len(self._fehler) >= self.MAX_FEHLER
 
 
 def recht(werkzeug: str, klasse: Klasse) -> Recht:

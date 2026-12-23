@@ -425,6 +425,6 @@ def test_unbekannte_hoechstens_drei_anrufe_pro_stunde(tmp_path, monkeypatch):
     assert [z.unbekannt_zu_oft(FREMD) for _ in range(4)] == [False, False, False, True]
     assert z.unbekannt_zu_oft("+4930999") is False  # andere Nummer zaehlt getrennt
     # Unterdrueckte Nummern teilen sich ein Konto ("anonym")
-    assert [z.unbekannt_zu_oft("anonym") for _ in range(4)] == [False, False, False, True]
+    assert [z.unbekannt_zu_oft("") for _ in range(9)] == [False] * 8 + [True]  # unterdrueckt: gemeinsamer, groesserer Topf
     jetzt[0] += 3601  # nach einer Stunde wieder frei
     assert z.unbekannt_zu_oft(FREMD) is False

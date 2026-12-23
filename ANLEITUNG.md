@@ -135,6 +135,7 @@ Nötig sind:
 | `EIGENTUEMER_NUMMERN` | deine eigene Handynummer, Format `+49…` |
 | `KONTAKT_NUMMERN` | bekannte Nummern, mit Komma getrennt (darf leer sein) |
 | `ANRUF_ZIELE_ERLAUBT` | Nummern, die der Agent anrufen darf (nur Leute, die zugestimmt haben) |
+| `MAX_FREMDKOSTEN_PRO_TAG` | Tagesgrenze in US-Dollar für unbekannte Anrufer, Standard `0.25` (rund 50 Minuten). `0` = keine Grenze |
 | `EIGENTUEMER_NAME` | dein Vorname, so nennt Nami dich am Telefon |
 | `EIGENTUEMER_PIN` | 4–12 Ziffern; am Telefon über die Tasten eingeben und mit `#` abschließen (`*` löscht). Geht nicht durch Spracherkennung oder KI |
 | `CODEWORT_GESPROCHEN` | nur als Rückfall: `1` erlaubt zusätzlich ein gesprochenes `CODEWORT` (Standard `0`) |
@@ -341,6 +342,15 @@ in der `.env` die Tailscale-Adresse des Handys ein: `SIP_ERLAUBTE_NETZE=100.x.y.
 - **Eingehend:** Die Nummer des Anrufers kommt vom Handy (`P-Asserted-Identity`) und zählt
   wie bisher: deine Nummern als Eigentümer (mit Tasten-PIN), alle anderen als unbekannt,
   höchstens 3 Anrufe je Nummer und Stunde.
+- **Spam und Hinhalten:** gilt nur für unbekannte Nummern.
+  - Werbung, Betrug, Bandansagen und Beschimpfungen: Nami legt mit einem festen Satz auf.
+  - Stille: nach 12 Sekunden fragt sie nach, nach weiteren 12 legt sie auf (gilt für alle Anrufer).
+  - Höchstens 4 Minuten je Gespräch, nach notierter Nachricht noch 1 Minute. Ständige Wiederholung beendet es früher.
+  - Kurzmodus (100 Sekunden): ab der Tagesgrenze `MAX_FREMDKOSTEN_PRO_TAG` und für Nummern, die in 30 Tagen
+    zweimal als Spam auffielen. Ab der doppelten Tagesgrenze hören Unbekannte „besetzt“.
+  - Jedes automatische Ende steht mit Einstufung in den Nachrichten, damit ein Irrtum auffällt.
+- **PIN:** 6 Fehlversuche in 24 Stunden über alle Anrufe zusammen sperren die PIN, auch für dich.
+  Ein Neustart hebt die Sperre auf.
 - **Abgehend:** Nami lässt das Handy wählen (`X-VSA-Dial`), weiterhin nur Nummern aus
   `ANRUF_ZIELE_ERLAUBT` und höchstens 5 pro Tag. Notrufnummern wählt die App nie.
 - **Ein Gespräch gleichzeitig:** Das Handy kann nur eins, Nami auch.

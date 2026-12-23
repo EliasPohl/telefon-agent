@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 from fastapi import WebSocket
 from loguru import logger
 
+from .kern.anrufschutz import ABSCHIED, NACHFRAGE_STILLE, STILLE_SEKUNDEN
 from .kern.gespraech import (
-    MAX_SEKUNDEN_UNBEKANNT,
     PIN_HINWEIS,
     Sitzung,
+    abschlussnotiz,
     ansage,
     begruessung,
     pin_taste,
@@ -33,6 +34,7 @@ from .ports import Sprachdienste
 # Empfehlung von Pipecat fuer Smart Turn v3: VAD stop_secs 0,2. Das Sprecherende entscheiden nur VAD + Smart Turn.
 VAD_STOP_SEKUNDEN = 0.2
 MAX_GESPRAECH_SEKUNDEN = 600
+AUFLEGEN_SPAETESTENS = 15  # s nach dem Abschied, falls der Ton haengt
 # Ausgabe in 20-ms-Rahmen (Telefon-Codec-Rahmen; auch WebRTC sendet 20 ms)
 AUSGABE_10MS_STUECKE = 2
 # Waehrend Nami spricht, unterbricht der Anrufer erst ab so vielen Woertern (gegen "mhm", "ja", "okay")
@@ -123,7 +125,7 @@ def ausgabe_filter(sitzung: Sitzung):
         async def process_frame(self, frame, direction):
             await super().process_frame(frame, direction)
             if isinstance(frame, LLMTextFrame) and direction == FrameDirection.DOWNSTREAM:
-                if not self.gesperrt:
+                if not self.gesperrt and not sitzung.legt_auf:
                     self.frames.append(frame)
                     self.text += frame.text
                     await self._pruefen(direction)
@@ -198,7 +200,7 @@ async def gespraech_fuehren(
     """Gemeinsamer Ablauf fuer Telefon und Browser. Gibt die Messwerte des Gespraechs zurueck."""
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.audio.vad.vad_analyzer import VADParams
-    from pipecat.frames.frames import EndFrame, LLMRunFrame, OutputAudioRawFrame, TTSSpeakFrame
+    from pipecat.frames.frames import EndFrame, LLMRunFrame, SpeechOutputAudioRawFrame, TTSSpeakFrame
     from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
     from pipecat.pipeline.pipeline import Pipeline
     from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -219,6 +221,7 @@ async def gespraech_fuehren(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SEKUNDEN)),
             # Stopp bleibt Standard (Smart Turn v3); Start braucht waehrend Nami spricht mehrere Woerter
             user_turn_strategies=UserTurnStrategies(start=[MinWordsUserTurnStartStrategy(min_words=RUECKKANAL_MIN_WOERTER)]),
+            user_idle_timeout=STILLE_SEKUNDEN,
         ),
     )
 
@@ -274,6 +277,49 @@ async def gespraech_fuehren(
         await worker.queue_frames([EndFrame()])
 
     sitzung.beenden = beenden
+    abschied_laeuft: list[asyncio.Task] = []
+
+    async def auflegen(art: str, zusammenfassung: str = "") -> None:
+        """Notiz, fester Abschied, dann Schluss. Ein Dazwischenreden haelt das nicht auf."""
+        if sitzung.legt_auf:
+            return
+        sitzung.legt_auf = True
+
+        async def notbremse() -> None:
+            await asyncio.sleep(AUFLEGEN_SPAETESTENS)
+            await runner.cancel()
+
+        abschied_laeuft.append(asyncio.create_task(notbremse()))
+        abschlussnotiz(sitzung, art, zusammenfassung)
+        logger.info(f"Gespraech beendet: {art}")
+        abschied = TTSSpeakFrame(ABSCHIED[art])
+        abschied.interruptible = False
+        await worker.queue_frames([abschied])
+        await beenden()
+
+    sitzung.auflegen = auflegen
+    schutz = sitzung.schutz
+
+    async def zum_schluss_kommen(grund: str) -> None:
+        text = f"{grund} Komm jetzt zum Schluss: notiere das Anliegen mit nachricht_hinterlassen, verabschiede dich und leg auf."
+        kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, text)})
+
+    @nutzer.event_handler("on_user_turn_stopped")
+    async def gesagt(_agg, _strategie, nachricht):
+        ergebnis = schutz.aeusserung(nachricht.content or "")
+        if sitzung.klasse is not Klasse.UNBEKANNT:
+            return
+        if ergebnis == "ende":
+            await auflegen("hinhalten", "Der Anrufer hat mehrfach fast woertlich dasselbe gesagt.")
+        elif ergebnis == "hinweis":
+            await zum_schluss_kommen("Der Anrufer wiederholt sich.")
+
+    @nutzer.event_handler("on_user_turn_idle")
+    async def stille(_agg):
+        if schutz.pause() == "nachfragen":
+            await worker.queue_frames([TTSSpeakFrame(NACHFRAGE_STILLE)])
+            return
+        await auflegen("stille")
 
     if bei_start:
         # SIP: erst annehmen bzw. waehlen, wenn die Pipeline laeuft, sonst geht die Begruessung verloren
@@ -292,12 +338,13 @@ async def gespraech_fuehren(
             kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, begruessung(sitzung))})
             await worker.queue_frames([LLMRunFrame()])
             return
-        # Feste Begruessung ohne LLM-Runde; als Audio aus dem Cache, sonst direkt ueber die TTS
+        # Feste Begruessung ohne LLM-Runde; als Audio aus dem Cache, sonst direkt ueber die TTS.
+        # SpeechOutput: sonst merkt die Stille-Erkennung nicht, dass Nami gesprochen hat
         kontext.add_message({"role": "assistant", "content": text})
         rate = rate_aus or 24000
         audio = await dienste.ansage_audio(text, rate, datenverzeichnis) if datenverzeichnis else None
         if audio:
-            await worker.queue_frames([OutputAudioRawFrame(audio=audio, sample_rate=rate, num_channels=1)])
+            await worker.queue_frames([SpeechOutputAudioRawFrame(audio=audio, sample_rate=rate, num_channels=1)])
         else:
             await worker.queue_frames([TTSSpeakFrame(text, append_to_context=False)])
 
@@ -306,20 +353,26 @@ async def gespraech_fuehren(
         await runner.cancel()
 
     async def waechter() -> None:
-        # Unbekannte duerfen nicht beliebig lange ausfragen; nach gueltiger PIN gilt das nicht mehr
-        await asyncio.sleep(MAX_SEKUNDEN_UNBEKANNT)
-        if sitzung.klasse is Klasse.UNBEKANNT:
-            logger.info("Gespraech mit Unbekanntem nach Hoechstdauer beendet")
-            await worker.queue_frames(
-                [TTSSpeakFrame("Ich muss jetzt leider auflegen. Ich richte aus, dass Sie angerufen haben. Tschuess!")]
-            )
-            await beenden()
+        # Unbekannte duerfen das Gespraech nicht beliebig ausdehnen; nach gueltiger PIN gilt das nicht mehr
+        beginn, notiert = time.monotonic(), 0
+        while sitzung.klasse is Klasse.UNBEKANNT:
+            await asyncio.sleep(1)
+            sekunden = time.monotonic() - beginn
+            if sitzung.nachrichten_anzahl > notiert:
+                notiert, schutz.nachricht_nach = sitzung.nachrichten_anzahl, sekunden
+            stand = schutz.zeit(sekunden)
+            if stand == "hinweis":
+                await zum_schluss_kommen("Das Gespraech dauert schon lange.")
+            elif stand == "ende" and sitzung.klasse is Klasse.UNBEKANNT:
+                await auflegen("zeitlimit")
+                return
 
     aufpasser = asyncio.create_task(waechter())
     try:
         await runner.run()
     finally:
-        aufpasser.cancel()
+        for aufgabe in (aufpasser, *abschied_laeuft):
+            aufgabe.cancel()
     return m
 
 
@@ -371,7 +424,7 @@ async def anruf_fuehren(websocket: WebSocket, sitzung: Sitzung, dienste: Sprachd
         dauer = time.monotonic() - beginn
         if kostenbuch is not None:
             m.mengen.stt_sekunden = dauer  # Deepgram-Streaming rechnet die ganze Gespraechsdauer ab
-            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, "twilio", dauer)
+            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, "twilio", dauer, fremd=sitzung.klasse is Klasse.UNBEKANNT)
         if latenzbuch is not None:
             latenzbuch.anruf_ablegen(m.runden_ms, m.erste_ms, m.stufen)
     return call_sid
@@ -413,6 +466,6 @@ async def sip_anruf_fuehren(transport, sitzung: Sitzung, dienste: Sprachdienste,
         if kostenbuch is not None:
             m.mengen.stt_sekunden = dauer
             art = "sip_ausgehend" if sitzung.anruf.richtung == "ausgehend" else "sip"
-            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, art, dauer)
+            kostenbuch.gespraech_ablegen(m.mengen, k.modell, k.tts_anbieter, art, dauer, fremd=sitzung.klasse is Klasse.UNBEKANNT)
         if latenzbuch is not None:
             latenzbuch.anruf_ablegen(m.runden_ms, m.erste_ms, m.stufen)

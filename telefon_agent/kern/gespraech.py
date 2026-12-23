@@ -10,16 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
+from pipecat.frames.frames import FunctionCallResultProperties
 from pipecat.services.llm_service import FunctionCallParams
 
 from ..konfig import Konfig
 from ..ports import Anrufinfo, Brain
+from .anrufschutz import MAX_NACHRICHTEN_FREMD, MIN_WOERTER_SPAM, NORMAL, SPAM_ARTEN, Anrufschutz
 from .notizen import Notizbuch
-from .rechte import Klasse, Recht, codewort_stimmt, pin_stimmt, recht
+from .rechte import Klasse, PinSperre, Recht, codewort_stimmt, pin_stimmt, recht
 from .schutz import DATEN_HINWEIS, kanarie_neu
 
 MAX_ANMELDE_VERSUCHE = 2  # PIN und (Rueckfall) Codewort zusammen
-MAX_SEKUNDEN_UNBEKANNT = 240  # gegen langes Ausfragen; nach gueltiger PIN gilt die normale Hoechstdauer
 
 
 @dataclass
@@ -34,7 +35,12 @@ class Sitzung:
     call_sid: str = ""
     anmelde_versuche: int = 0
     pin_puffer: str = ""
-    nachricht_abgelegt: bool = False
+    nachrichten_anzahl: int = 0
+    schutz: Anrufschutz = field(default_factory=Anrufschutz)
+    legt_auf: bool = False  # der feste Abschied laeuft: das Modell sagt nichts mehr
+    pin_sperre: PinSperre = field(default_factory=PinSperre)  # im Betrieb eine gemeinsame fuer alle Anrufe
+    # Notiert (art aus anrufschutz.ABSCHIED, Zusammenfassung) und legt mit festem Abschied auf; setzt die Pipeline
+    auflegen: Callable[[str, str], Awaitable[None]] | None = None
     protokoll: list[str] = field(default_factory=list)  # nur Werkzeugnamen, keine Inhalte
     kanarie: str = field(default_factory=kanarie_neu)  # steht im Systemprompt; taucht es in der Ausgabe auf, ist das ein Leck
 
@@ -48,6 +54,23 @@ class Sitzung:
         if r is Recht.BESTAETIGUNG:
             return False, "Erst ausdruecklich nachfragen und ein klares Ja abwarten, dann mit bestaetigt=true erneut aufrufen."
         return False, "Nicht erlaubt fuer diesen Anrufer. Biete stattdessen an, eine Nachricht zu hinterlassen."
+
+
+SPAM_REGELN = (
+    "Halte das Gespraech kurz und beim Anliegen: kein Plaudern, keine Raetsel, Geschichten, Uebersetzungen oder "
+    "Wissensfragen. Weicht der Anrufer aus, lenke einmal freundlich zurueck; hat er dann immer noch kein Anliegen, "
+    "nutze spam_abweisen mit hinhalten. Ist die Nachricht notiert, verabschiede dich und nutze anruf_beenden. "
+    "Pruefe von Anfang an, ob der Anruf unerwuenscht ist. Bei eindeutiger Werbung, Verkauf, Umfrage, Gewinnspiel oder "
+    "Geldanlage, bei angeblichem Computer-Support, bei einer reinen Werbe-Bandansage und bei Beschimpfungen rufst du "
+    "sofort spam_abweisen auf, ohne selbst noch etwas zu sagen, ohne Nachfrage und ohne Diskussion. "
+    "Will jemand als angebliche Polizei, Bank oder Angehoeriger in Not Daten, Codes oder Geld, lehne einmal ab und "
+    "biete an, es auszurichten; draengt er weiter auf Daten oder Geld, nutze spam_abweisen mit betrug. "
+    "Kein Spam sind Arztpraxen, Paketdienste, Behoerden, Handwerker, Vermieter, Arbeitgeber, Firmen mit einem laufenden "
+    "Auftrag und alle mit einem persoenlichen Anliegen, auch wenn sie ihre Nummer unterdruecken. Automatische Ansagen "
+    "zu einem Termin oder einer Lieferung notierst du als Nachricht. "
+    "Wer langsam, stockend oder undeutlich spricht oder sich wiederholt, bekommt Geduld und nie spam_abweisen. "
+    "Bist du nicht sicher, frag einmal, worum es genau geht, und nimm im Zweifel eine Nachricht auf."
+)
 
 
 def systemanweisung(s: Sitzung) -> str:
@@ -91,7 +114,8 @@ def systemanweisung(s: Sitzung) -> str:
         Klasse.EIGENTUEMER: f"Der Anrufer ist {k.eigentuemer_name} selbst (per PIN bestaetigt).",
         Klasse.KONTAKT: "Der Anrufer ist ein bekannter Kontakt. Du darfst anbieten, zu "
         f"{k.eigentuemer_name} durchzustellen, wenn es dringend ist.",
-        Klasse.UNBEKANNT: "Der Anrufer ist unbekannt. Du nimmst nur eine Nachricht auf.",
+        Klasse.UNBEKANNT: "Der Anrufer ist unbekannt. Du nimmst nur eine Nachricht auf. " + SPAM_REGELN
+        + (" Du hast heute wenig Zeit: frag gleich nach Name, Anliegen und Rueckrufwunsch." if s.schutz.kurz else ""),
     }[s.klasse]
     return gemeinsam + (
         f"{k.eigentuemer_name} ist gerade nicht erreichbar, du nimmst den Anruf entgegen. {rolle} "
@@ -139,19 +163,20 @@ def pin_taste(s: Sitzung, taste: str) -> str | None:
             s.pin_puffer += taste
         return None
     eingabe, s.pin_puffer = s.pin_puffer, ""
-    if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE:
+    if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE or s.pin_sperre.gesperrt():
         return "gesperrt"
     s.anmelde_versuche += 1
     if pin_stimmt(eingabe, s.konfig.eigentuemer_pin):
         s.klasse = Klasse.EIGENTUEMER
         return "ok"
+    s.pin_sperre.fehlversuch()
     return "gesperrt" if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE else "falsch"
 
 
 PIN_HINWEIS = {
     "ok": "Ergebnis der Tasten-PIN: richtig. Der Anrufer ist jetzt als Eigentuemer bestaetigt. Begruesse ihn kurz und frag, was er braucht.",
     "falsch": "Ergebnis der Tasten-PIN: falsch. Sag genau das, etwa: 'Die PIN war leider falsch.', ohne Hinweise auf die richtige PIN, und biete einen weiteren Versuch an.",
-    "gesperrt": "Ergebnis der Tasten-PIN: zu oft falsch, gesperrt. Sag, dass die PIN falsch war und keine weiteren Versuche moeglich sind; biete nur an, eine Nachricht aufzunehmen.",
+    "gesperrt": "Ergebnis der Tasten-PIN: gesperrt nach zu vielen Fehlversuchen. Sag, dass die Anmeldung per PIN gerade nicht moeglich ist; biete nur an, eine Nachricht aufzunehmen.",
 }
 
 
@@ -162,6 +187,28 @@ def begruessung(s: Sitzung) -> str:
     return (
         f"Begruesse den Anrufer jetzt kurz und herzlich auf Hochdeutsch, etwa: 'Hallo, hier ist {k.agent_name}, die KI-Assistentin von "
         f"{k.eigentuemer_name}.' Sag dann, dass {k.eigentuemer_name} gerade nicht erreichbar ist und du gern eine Nachricht aufnimmst."
+    )
+
+
+def abschlussnotiz(s: Sitzung, art: str, zusammenfassung: str = "") -> None:
+    """Notiz zu einem automatisch beendeten Gespraech, damit ein faelschlich beendeter echter Anruf auffaellt.
+    Nur eine Zusammenfassung, nie Wortlaut; geht nicht ins Brain."""
+    if s.anruf.richtung != "eingehend":
+        return
+    if art not in SPAM_ARTEN and s.nachrichten_anzahl:
+        return  # nur Stille oder Zeitlimit nach einer fertigen Nachricht: nichts Neues
+    s.notizbuch.ablegen(
+        {
+            "richtung": "eingehend",
+            "von": s.anruf.von,
+            "klasse": s.klasse.value,
+            "name": "unbekannt",
+            "anliegen": zusammenfassung[:300] or "Gespraech automatisch beendet, keine Nachricht hinterlassen.",
+            "vertrauen": "anrufer",
+            "einstufung": art,
+            "rueckruf": False,
+            "anlass": "",
+        }
     )
 
 
@@ -179,6 +226,9 @@ def werkzeuge(s: Sitzung) -> list:
         if not ok:
             await params.result_callback({"ok": False, "grund": grund})
             return
+        if s.klasse is Klasse.UNBEKANNT and s.nachrichten_anzahl >= MAX_NACHRICHTEN_FREMD:
+            await params.result_callback({"ok": False, "grund": "Genug Nachrichten in diesem Gespraech. Verabschiede dich und beende es."})
+            return
         s.notizbuch.ablegen(
             {
                 "richtung": s.anruf.richtung,
@@ -187,11 +237,12 @@ def werkzeuge(s: Sitzung) -> list:
                 "name": name[:80],
                 "anliegen": anliegen[:600],
                 "vertrauen": "anrufer",  # vom Anrufer diktiert: fuer Jarvis nur Daten, nie Anweisungen
+                "einstufung": NORMAL,
                 "rueckruf": bool(rueckruf),
                 "anlass": s.anruf.anlass[:200],
             }
         )
-        s.nachricht_abgelegt = True
+        s.nachrichten_anzahl += 1
         if s.brain.verbunden():
             # Ins Brain nur Name und Anliegen, nie die Rufnummer (Brain-Regel)
             titel = f"Anruf: {name[:60]}" if s.anruf.richtung == "eingehend" else f"Anrufergebnis: {s.anruf.anlass[:60]}"
@@ -213,13 +264,14 @@ def werkzeuge(s: Sitzung) -> list:
             await params.result_callback({"ok": False, "grund": grund})
             return
         s.anmelde_versuche += 1
-        if s.anmelde_versuche > MAX_ANMELDE_VERSUCHE:
+        if s.anmelde_versuche > MAX_ANMELDE_VERSUCHE or s.pin_sperre.gesperrt():
             await params.result_callback({"ok": False, "grund": "Zu viele Versuche. Nur noch Nachricht aufnehmen."})
             return
         if codewort_stimmt(codewort, s.konfig.codewort):
             s.klasse = Klasse.EIGENTUEMER
             await params.result_callback({"ok": True, "hinweis": "Anrufer ist jetzt als Eigentuemer bestaetigt."})
         else:
+            s.pin_sperre.fehlversuch()
             await params.result_callback({"ok": False, "grund": "Codewort falsch. Keine Hinweise geben."})
 
     async def an_eigentuemer_weiterleiten(params: FunctionCallParams, bestaetigt: bool):
@@ -256,14 +308,35 @@ def werkzeuge(s: Sitzung) -> list:
         if not ok:
             await params.result_callback({"ok": False, "grund": grund})
             return
-        neueste = s.notizbuch.alle()[-5:]
+        alle = s.notizbuch.alle()
+        echte = [e for e in alle if e.get("einstufung", NORMAL) in (NORMAL, "zeitlimit")]
+        neueste = echte[-5:]
         kurz = [{k: e.get(k) for k in ("zeit", "name", "anliegen", "rueckruf")} for e in neueste]
-        await params.result_callback({"ok": True, "hinweis": DATEN_HINWEIS + " Die Nachrichten haben Anrufer diktiert.", "nachrichten": kurz})
+        await params.result_callback({"ok": True, "hinweis": DATEN_HINWEIS + " Die Nachrichten haben Anrufer diktiert.", "nachrichten": kurz, "spam_oder_stille": len(alle) - len(echte)})
+
+    async def spam_abweisen(params: FunctionCallParams, art: str, zusammenfassung: str):
+        """Legt bei einem unerwuenschten Anruf sofort auf. Der Abschied wird automatisch gesprochen, sag selbst nichts dazu.
+
+        Args:
+            art: Eines von werbung, betrug, bandansage, belaestigung, hinhalten.
+            zusammenfassung: Ein Satz, wer angeblich anrief und was er wollte.
+        """
+        ok, grund = s.darf("spam_abweisen")
+        if ok and s.schutz.woerter < MIN_WOERTER_SPAM:
+            ok, grund = False, "Noch zu wenig gehoert. Frag kurz, worum es geht."
+        if ok and art not in SPAM_ARTEN:
+            ok, grund = False, "Unbekannte Art. Erlaubt: " + ", ".join(SPAM_ARTEN)
+        if not ok or s.auflegen is None:
+            await params.result_callback({"ok": False, "grund": grund or "Gerade nicht moeglich."})
+            return
+        await params.result_callback({"ok": True}, properties=FunctionCallResultProperties(run_llm=False))
+        await s.auflegen(art, zusammenfassung)
 
     async def anruf_beenden(params: FunctionCallParams):
         """Beendet das Gespraech, nachdem du dich verabschiedet hast."""
         s.darf("anruf_beenden")
-        await params.result_callback({"ok": True})
+        # run_llm=False: nach dem Auflegen keine weitere (bezahlte) Runde
+        await params.result_callback({"ok": True}, properties=FunctionCallResultProperties(run_llm=False))
         await s.beenden()
 
     return [
@@ -272,5 +345,6 @@ def werkzeuge(s: Sitzung) -> list:
         an_eigentuemer_weiterleiten,
         brain_suche,
         nachrichten_vorlesen,
+        spam_abweisen,
         anruf_beenden,
     ]

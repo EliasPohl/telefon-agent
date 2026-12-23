@@ -38,9 +38,10 @@ from .adapter.telefonie_sip import SipTelefonie, sip_nummer
 from .adapter.telefonie_twilio import TwilioTelefonie, signatur_gueltig, twiml_ansage
 from .kern.gespraech import Sitzung
 from .kern.kosten import Kostenbuch
+from .kern.anrufschutz import Anrufschutz, Lage, lage_fuer, spam_anrufe
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
-from .kern.rechte import Klasse, klasse_fuer, nummer_normal
+from .kern.rechte import Klasse, PinSperre, klasse_fuer, nummer_normal
 from .kern.schutz import DATEN_HINWEIS
 from .konfig import Konfig
 from .ports import Anrufinfo, Brain
@@ -48,6 +49,7 @@ from .tunnel.protokoll import METADATEN_SCHLUESSEL, EnklavenSchluessel
 
 TOKEN_GUELTIG_SEKUNDEN = 120  # ausgehend: Klingeln bis Annahme
 UNBEKANNT_MAX_PRO_STUNDE = 3
+ANONYM_MAX_PRO_STUNDE = 8  # alle unterdrueckten Nummern zusammen, darunter auch Arztpraxen und Behoerden
 
 
 class AusgehenderAnruf(BaseModel):
@@ -78,6 +80,7 @@ class Zustand:
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
     unbekannt_zeiten: dict[str, list[float]] = field(default_factory=dict)
     ausgehend_heute: tuple[str, int] = ("", 0)
+    pin_sperre: PinSperre = field(default_factory=PinSperre)
 
     def token_neu(self, info: Anrufinfo) -> str:
         jetzt = time.time()
@@ -96,8 +99,20 @@ class Zustand:
         jetzt = time.time()
         zeiten = [t for t in self.unbekannt_zeiten.get(nummer, []) if jetzt - t < 3600]
         zeiten.append(jetzt)
+        # Alte Nummern vergessen, sonst waechst die Liste mit jeder gefaelschten Nummer
+        self.unbekannt_zeiten = {n: z for n, z in self.unbekannt_zeiten.items() if jetzt - z[-1] < 3600}
         self.unbekannt_zeiten[nummer] = zeiten
-        return len(zeiten) > UNBEKANNT_MAX_PRO_STUNDE
+        return len(zeiten) > (UNBEKANNT_MAX_PRO_STUNDE if nummer else ANONYM_MAX_PRO_STUNDE)
+
+    def fremd_lage(self, nummer: str) -> Lage:
+        """Wie Nami einen unbekannten Anrufer annimmt: normal, im Kurzmodus oder (Tagesgrenze) gar nicht."""
+        if self.unbekannt_zu_oft(nummer):
+            return Lage.ABLEHNEN
+        kosten = self.kostenbuch.fremd_heute() if self.kostenbuch else 0.0
+        lage = lage_fuer(kosten, self.konfig.max_fremdkosten_pro_tag, spam_anrufe(self.notizbuch.alle(), nummer))
+        if lage is Lage.ABLEHNEN:
+            logger.warning("Tagesgrenze fuer unbekannte Anrufer weit ueberschritten, Anruf abgelehnt")
+        return lage
 
     def ausgehend_erlaubt(self) -> bool:
         heute = time.strftime("%Y-%m-%d")
@@ -145,7 +160,7 @@ def zustand_aus_konfig(k: Konfig) -> Zustand:
 def app_bauen(z: Zustand) -> FastAPI:
     k = z.konfig
 
-    def sitzung_bauen(info: Anrufinfo, klasse: Klasse, weiterleiten) -> Sitzung:
+    def sitzung_bauen(info: Anrufinfo, klasse: Klasse, weiterleiten, lage: Lage = Lage.NORMAL) -> Sitzung:
         async def noch_nicht_bereit() -> None:
             return None
 
@@ -157,17 +172,22 @@ def app_bauen(z: Zustand) -> FastAPI:
             brain=z.brain,
             weiterleiten=weiterleiten,
             beenden=noch_nicht_bereit,
+            schutz=Anrufschutz(kurz=lage is Lage.KURZ),
+            pin_sperre=z.pin_sperre,
         )
 
     async def sip_gespraech(transport, daten: dict, start, info: Anrufinfo | None = None) -> None:
         from .pipeline import sip_anruf_fuehren
 
+        lage = Lage.NORMAL
         if info is None:  # eingehend
             # Handy-Gateway: die Nummer des Anrufers steht in P-Asserted-Identity, From ist das Gateway selbst
             pai = (daten.get("sipHeaders") or {}).get("P-Asserted-Identity", "")
             von = sip_nummer(pai if k.sip_modus == "server" else daten.get("sipFrom", ""))
             klasse = klasse_fuer(von, k.eigentuemer_nummern, k.kontakt_nummern)
-            if (klasse is Klasse.UNBEKANNT and z.unbekannt_zu_oft(von or "anonym")) or k.fehlende_pflichtwerte():
+            if klasse is Klasse.UNBEKANNT:
+                lage = z.fremd_lage(von)
+            if lage is Lage.ABLEHNEN or k.fehlende_pflichtwerte():
                 await transport.connection.reject(486)
                 return
             info = Anrufinfo(anruf_id=daten.get("sessionId", ""), von=von, an=k.sip_nummer, richtung="eingehend")
@@ -179,7 +199,7 @@ def app_bauen(z: Zustand) -> FastAPI:
                 return False
             return await z.sip.weiterleiten(transport, k.eigentuemer_nummern[0])
 
-        sitzung = sitzung_bauen(info, klasse, weiterleiten)
+        sitzung = sitzung_bauen(info, klasse, weiterleiten, lage)
         await sip_anruf_fuehren(transport, sitzung, z.dienste, start, z.latenzbuch, z.kostenbuch)
 
     def im_hintergrund(coro) -> None:
@@ -246,13 +266,14 @@ def app_bauen(z: Zustand) -> FastAPI:
             raise HTTPException(status_code=403)
         von = nummer_normal(form.get("From", ""))
         klasse = klasse_fuer(von, k.eigentuemer_nummern, k.kontakt_nummern)
-        if klasse is Klasse.UNBEKANNT and z.unbekannt_zu_oft(von or "anonym"):
+        lage = z.fremd_lage(von) if klasse is Klasse.UNBEKANNT else Lage.NORMAL
+        if lage is Lage.ABLEHNEN:
             xml = twiml_ansage("Bitte versuchen Sie es spaeter noch einmal.")
             return Response(xml, media_type="application/xml")
         if k.fehlende_pflichtwerte():
             xml = twiml_ansage(f"{k.eigentuemer_name} ist gerade nicht erreichbar. Bitte versuchen Sie es spaeter.")
             return Response(xml, media_type="application/xml")
-        info = Anrufinfo(anruf_id=form.get("CallSid", ""), von=von, an=form.get("To", ""), richtung="eingehend")
+        info = Anrufinfo(anruf_id=form.get("CallSid", ""), von=von, an=form.get("To", ""), richtung="eingehend", kurz=lage is Lage.KURZ)
         xml = z.telefonie.anruf_antwort({"richtung": "eingehend"}, ws_url(request, z.token_neu(info)))
         return Response(xml, media_type="application/xml")
 
@@ -277,7 +298,7 @@ def app_bauen(z: Zustand) -> FastAPI:
                 return False
             return await z.telefonie.durchstellen(sitzung.call_sid, k.eigentuemer_nummern[0])
 
-        sitzung = sitzung_bauen(info, klasse, weiterleiten)
+        sitzung = sitzung_bauen(info, klasse, weiterleiten, Lage.KURZ if info.kurz else Lage.NORMAL)
         try:
             await anruf_fuehren(websocket, sitzung, z.dienste, z.latenzbuch, z.kostenbuch)
         except Exception as fehler:  # Nur Fehlerart loggen, nie Inhalte
@@ -322,7 +343,9 @@ def app_bauen(z: Zustand) -> FastAPI:
     @app.get("/verwaltung/kosten")
     async def kosten(authorization: str | None = Header(default=None)):
         verwaltung_pruefen(authorization)
-        return z.kostenbuch.auswertung() if z.kostenbuch else {}
+        if not z.kostenbuch:
+            return {}
+        return {**z.kostenbuch.auswertung(), "grenze_fremd_pro_tag": k.max_fremdkosten_pro_tag}
 
     @app.get("/verwaltung/kosten/dienste")
     async def kosten_dienste(authorization: str | None = Header(default=None), frisch: bool = False):
