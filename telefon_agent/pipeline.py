@@ -165,19 +165,42 @@ def mess_beobachter(m: Messwerte):
     return Messbeobachter(observe_every_push=False)
 
 
-def pin_prozessor(sitzung: Sitzung, ergebnis_melden):
-    """Faengt Telefontasten ab, bevor sie irgendwohin gelangen. Die PIN geht nie durch STT oder LLM."""
-    from pipecat.frames.frames import InputDTMFFrame
+def pin_prozessor(sitzung: Sitzung, ergebnis_melden, toene: bool = False):
+    """Faengt Telefontasten ab, bevor sie irgendwohin gelangen. Die PIN geht nie durch STT oder LLM.
+
+    ``toene``: Tasten zusaetzlich am Klang erkennen (Handy-Gateway) und die Toene stummschalten."""
+    import dataclasses
+
+    from pipecat.frames.frames import InputAudioRawFrame, InputDTMFFrame
     from pipecat.processors.frame_processor import FrameProcessor
 
+    from .kern.tasten import Tastenerkennung
+
     class PinPruefer(FrameProcessor):
+        def __init__(self):
+            super().__init__()
+            self.toene = toene
+            self.erkennung: Tastenerkennung | None = None
+
+        async def _taste(self, taste: str) -> None:
+            ergebnis = pin_taste(sitzung, taste)
+            if ergebnis:
+                await ergebnis_melden(ergebnis)
+
         async def process_frame(self, frame, direction):
             await super().process_frame(frame, direction)
             if isinstance(frame, InputDTMFFrame):
-                ergebnis = pin_taste(sitzung, frame.button.value)
-                if ergebnis:
-                    await ergebnis_melden(ergebnis)
+                self.toene = False  # Tasten kommen als Ereignis; am Klang wuerden sie doppelt zaehlen
+                await self._taste(frame.button.value)
                 return  # Tasten nicht weiterreichen
+            if self.toene and isinstance(frame, InputAudioRawFrame) and frame.num_channels == 1:
+                if self.erkennung is None or self.erkennung.rate != frame.sample_rate:
+                    self.erkennung = Tastenerkennung(frame.sample_rate)
+                tasten, ton = self.erkennung.verarbeiten(frame.audio)
+                for taste in tasten:
+                    await self._taste(taste)
+                if ton != frame.audio:
+                    frame = dataclasses.replace(frame, audio=ton)
             await self.push_frame(frame, direction)
 
     return PinPruefer()
@@ -236,7 +259,7 @@ async def gespraech_fuehren(
     pipeline = Pipeline(
         [
             transport.input(),
-            pin_prozessor(sitzung, pin_ergebnis),
+            pin_prozessor(sitzung, pin_ergebnis, toene=sitzung.konfig.sip_modus == "server"),
             dienste.stt(),
             nutzer,
             dienste.llm(systemanweisung(sitzung)),

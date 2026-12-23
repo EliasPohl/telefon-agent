@@ -428,3 +428,31 @@ def test_unbekannte_hoechstens_drei_anrufe_pro_stunde(tmp_path, monkeypatch):
     assert [z.unbekannt_zu_oft("anonym") for _ in range(4)] == [False, False, False, True]
     jetzt[0] += 3601  # nach einer Stunde wieder frei
     assert z.unbekannt_zu_oft(FREMD) is False
+
+
+class FakeBrain:
+    def __init__(self):
+        self.notizen = []
+
+    def verbunden(self):
+        return True
+
+    async def suche(self, frage):
+        return f"Treffer: {frage}"
+
+    async def notiz_ablegen(self, titel, text):
+        self.notizen.append((titel, text))
+        return True
+
+
+def test_brain_nur_fuer_bestaetigten_eigentuemer(tmp_path):
+    for klasse in Klasse:
+        s, w, _ = sitzung(tmp_path, klasse)
+        s.brain = FakeBrain()
+        darf = klasse is Klasse.EIGENTUEMER
+        assert rufe(w["brain_suche"], "Projekt?")["ok"] is darf
+        assert rufe(w["brain_notiz"], "Idee", "Text")["ok"] is darf
+        assert len(s.brain.notizen) == darf
+        # Nachrichten von Anrufern bleiben im Notizbuch und gehen nie ins Brain
+        rufe(w["nachricht_hinterlassen"], "Max", "Paket", True)
+        assert len(s.brain.notizen) == darf

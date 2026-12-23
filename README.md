@@ -26,7 +26,8 @@ Anrufer ── Twilio ──WebSocket──▶ [ Enklave: FastAPI + Pipecat ]
 
 ## Sicherheit
 
-- Rufnummer allein gilt nicht als Beweis: Eigentümer erst nach Codewort (zwei Versuche).
+- Rufnummer allein gilt nicht als Beweis: Eigentümer erst nach PIN über die Tasten (zwei Versuche je Anruf, nach fünf Fehlern zwölf Stunden Sperre).
+- Brain nur für den Eigentümer nach PIN; Nachrichten von Anrufern gehen nicht ins Brain.
 - Unbekannte können nur eine Nachricht hinterlassen, höchstens 3 Anrufe pro Stunde.
 - Twilio-Webhooks mit Signaturprüfung, Medienkanal nur mit Einmal-Token.
 - Ausgehende Anrufe nur an freigegebene Nummern, Tageslimit.

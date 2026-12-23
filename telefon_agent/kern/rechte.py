@@ -8,6 +8,7 @@ Unbekannte koennen nur eine Nachricht hinterlassen (ein "Antrag"), nie etwas aus
 from __future__ import annotations
 
 import hmac
+import time
 from enum import Enum
 
 
@@ -32,6 +33,7 @@ TABELLE: dict[str, tuple[Recht, Recht, Recht, Recht]] = {
     "codewort_pruefen": (_N, _J, _J, _N),
     "an_eigentuemer_weiterleiten": (_N, _B, _N, _N),
     "brain_suche": (_J, _N, _N, _N),
+    "brain_notiz": (_J, _N, _N, _N),
     "nachrichten_vorlesen": (_J, _N, _N, _N),
     "anruf_beenden": (_J, _J, _J, _J),
 }
@@ -74,3 +76,26 @@ def pin_stimmt(eingabe: str, pin: str) -> bool:
     if not pin or not pin.isdigit():
         return False  # Ohne gesetzte PIN gibt es keinen Eigentuemer-Zugang per Tasten
     return hmac.compare_digest(eingabe, pin)
+
+
+class PinSperre:
+    """Bremst das Durchprobieren der PIN ueber mehrere Anrufe hinweg (je Anruf gelten zusaetzlich zwei Versuche).
+
+    shortcut: nur im Speicher, ein Neustart setzt sie zurueck; den kann ein Anrufer nicht ausloesen."""
+
+    MAX_FEHLER = 5
+    DAUER_SEKUNDEN = 12 * 3600
+
+    def __init__(self) -> None:
+        self._fehler: list[float] = []
+
+    def gesperrt(self) -> bool:
+        jetzt = time.time()
+        self._fehler = [t for t in self._fehler if jetzt - t < self.DAUER_SEKUNDEN]
+        return len(self._fehler) >= self.MAX_FEHLER
+
+    def melden(self, richtig: bool) -> None:
+        if richtig:
+            self._fehler.clear()
+        else:
+            self._fehler.append(time.time())

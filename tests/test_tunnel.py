@@ -7,12 +7,15 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from brain_bruecke.chain import ChainFehler, auswerten
-from brain_bruecke.motor import uebersetzen
+from brain_bruecke.bruecke import lokale_einstellungen
+from brain_bruecke.motor import passende_absaetze, treffer_auswaehlen, uebersetzen
+from telefon_agent.adapter.schluessel import LokalSchluessel, tunnel_schluessel
 from telefon_agent.tunnel.protokoll import (
     ClientHandshake,
     EnklavenSchluessel,
     ServerHandshake,
     TunnelFehler,
+    brain_schluessel_neu,
 )
 
 
@@ -113,6 +116,29 @@ def test_bruecke_laesst_nur_zwei_werkzeuge_zu_und_entfernt_nummern():
     assert uebersetzen("suche", {"frage": "Wann ist der Zahnarzt?"})[1]["modus"] == "frage"
     with pytest.raises(PermissionError):
         uebersetzen("loeschen", {"pfad": "x"})
+    with pytest.raises(PermissionError):
+        uebersetzen("lies", {"pfad": "x"})  # liest nur die Bruecke selbst, nie auf Zuruf
+
+
+def test_treffer_ohne_quarantaene_und_beste_absaetze():
+    daten = {"kurzantwort": {"pfad": "b"}, "notizen": [{"pfad": "a"}, {"pfad": "q", "hinweis": "QUARANTÄNE"}, {"pfad": "b"}]}
+    assert [n["pfad"] for n in treffer_auswaehlen(daten)] == ["b", "a"]
+    text = "Einleitung " * 20 + "\n\n## Offen\n\nDer Neustart-Test fehlt noch.\n\nGanz anderes."
+    assert "Offen: Der Neustart-Test fehlt noch." in passende_absaetze(text, "Was ist mit dem Neustart?", 40)
+
+
+def test_lokal_nur_mit_passendem_schluessel(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    privat, oeffentlich = brain_schluessel_neu()
+    (tmp_path / "brain-tunnel.key").write_text(privat)
+    env = tmp_path / ".env"
+    env.write_text(f"# x=1\nLOKALER_SCHLUESSEL_HEX={'11' * 32}\nBRAIN_SCHLUESSEL_OEFFENTLICH={oeffentlich}\n")
+    e = lokale_einstellungen(str(tmp_path))
+    assert e.adresse.startswith("ws://127.0.0.1:")
+    assert e.fingerabdruck_fest == tunnel_schluessel(LokalSchluessel("11" * 32)).fingerabdruck()
+    env.write_text("BRAIN_SCHLUESSEL_OEFFENTLICH=" + "00" * 32)
+    with pytest.raises(SystemExit):
+        lokale_einstellungen(str(tmp_path))
 
 
 # --- Ende zu Ende: Enklave (FastAPI) <-> Bruecke <-> Motor (MCP stdio) --------------
@@ -164,7 +190,9 @@ def test_ende_zu_ende(tmp_path):
                     break
                 await asyncio.sleep(0.05)
             assert tunnel.verbunden()
-            assert await tunnel.suche("Wann ist der Zahnarzt?") == "Treffer zu: Wann ist der Zahnarzt?"
+            antwort = await tunnel.suche("Wann ist der Zahnarzt?")
+            assert "Der Zahnarzt ist am Montag." in antwort and "Termine" in antwort
+            assert "weg" not in antwort and "titel: x" not in antwort
             assert await tunnel.notiz_ablegen("Anruf: Max", "Bitte unter 0151 2345678 zurueckrufen") is True
             assert await tunnel._aufruf("loeschen", {"pfad": "x"}) is None
         finally:
@@ -178,5 +206,5 @@ def test_ende_zu_ende(tmp_path):
 
     asyncio.run(ablauf())
     eintraege = [json.loads(zeile) for zeile in log.read_text().splitlines()]
-    assert [x["werkzeug"] for x in eintraege] == ["suche", "notiz_ablegen"]
-    assert "2345678" not in eintraege[1]["text"] and eintraege[1]["projekt"] is None
+    assert [x["werkzeug"] for x in eintraege] == ["suche", "lies", "notiz_ablegen"]
+    assert "2345678" not in eintraege[2]["text"] and eintraege[2]["projekt"] is None

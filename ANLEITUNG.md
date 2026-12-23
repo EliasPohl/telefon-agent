@@ -360,17 +360,37 @@ läge in einer fremden VM. Darum zuerst der PC zu Hause.
 
 # S2 und S3: Brain anbinden
 
-Danach kann Nami für dich (nur nach PIN) im Brain suchen, und jede
-Nachricht landet zusätzlich als Notiz im Eingang deines privaten Brains, ohne
-Telefonnummern.
+Danach kann Nami für dich im Brain suchen und dir Notizen in den Eingang legen,
+beides nur nach PIN. Nachrichten von Anrufern gehen nicht ins Brain.
+
+## Nami läuft auf demselben PC wie das Brain (compose.zuhause.yaml)
+
+Oasis, Chain-Prüfung und `bruecke.toml` brauchst du dann nicht:
+
+```powershell
+.venv\Scripts\python.exe -m brain_bruecke frage "Was steht im Brain über Nami?"   # nur Motor testen
+.\brain-bruecke-start.ps1            # verbinden, ab jetzt bei jeder Anmeldung
+.\brain-bruecke-start.ps1 -Stopp     # trennen und Autostart entfernen
+```
+
+Voraussetzung: `brain-tunnel.key` und `BRAIN_SCHLUESSEL_OEFFENTLICH` (Schritt 1) sowie der
+Zugang im Brain (Schritt 2). Die Brücke verbindet nur mit 127.0.0.1.
+
+So rufst du an: PIN über die Tasten eingeben, mit Raute abschließen, dann fragen. Das
+Handy-Gateway reicht Tasten nur als Ton weiter. Nami erkennt sie deshalb am Klang und
+schaltet die Töne stumm, bevor der Ton zur Spracherkennung geht. Nach fünf falschen PINs
+ist die Anmeldung für zwölf Stunden gesperrt, über alle Anrufe hinweg.
+
+## Nami läuft in der Enklave
 
 So funktioniert es: Auf dem Rechner mit dem Brain läuft die **Brain-Brücke**.
 Sie wählt sich selbst in die Enklave ein (nur ausgehend, keine Portfreigabe im
 Router). Vorher prüft sie auf der Oasis-Chain, dass dort nur dein Code
 freigegeben ist und dass der Tunnel-Schlüssel von einer geprüften Enklave
 stammt. Der Tunnel ist hybrid verschlüsselt (X25519 und ML-KEM-768). Die
-Brücke gibt nur zwei Werkzeuge weiter: `suche` und `notiz_ablegen` (immer in
-den Eingang, nie mit Projekt), und sie entfernt Rufnummern und Mailadressen.
+Brücke gibt nur zwei Werkzeuge weiter: `suche` (dazu liest sie selbst die zwei
+besten Treffer nach) und `notiz_ablegen` (immer in den Eingang, nie mit Projekt).
+Aus Fragen und Notizen entfernt sie Rufnummern und Mailadressen.
 
 ## 1. Brücke einrichten (auf dem Brain-Rechner)
 
