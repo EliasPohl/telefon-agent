@@ -14,11 +14,12 @@ from dataclasses import dataclass, field
 from fastapi import WebSocket
 from loguru import logger
 
-from .kern.anrufschutz import ABSCHIED, NACHFRAGE_STILLE, STILLE_SEKUNDEN
+from .kern.anrufschutz import ABSCHIED, NACHFRAGE_STILLE, NORMAL, SPAM_ARTEN, STILLE_SEKUNDEN
 from .kern.gespraech import (
     PIN_HINWEIS,
     Sitzung,
     abschlussnotiz,
+    anliegen_offen,
     ansage,
     begruessung,
     pin_taste,
@@ -34,7 +35,12 @@ from .ports import Sprachdienste
 # Empfehlung von Pipecat fuer Smart Turn v3: VAD stop_secs 0,2. Das Sprecherende entscheiden nur VAD + Smart Turn.
 VAD_STOP_SEKUNDEN = 0.2
 MAX_GESPRAECH_SEKUNDEN = 600
-AUFLEGEN_SPAETESTENS = 15  # s nach dem Abschied, falls der Ton haengt
+AUFLEGEN_SPAETESTENS = 25  # s nach dem Abschied, falls der Ton oder das Modell haengt
+RETTEN_NACHLAUF, RETTEN_SATZENDE, RETTEN_MODELL = 0.7, 6, 8  # s: auf letzte Woerter, Satzende und die Notiz des Modells warten
+RETTEN_HINWEIS = (
+    "Das Gespraech ist zu Ende, der Anrufer hoert dich nicht mehr. Ruf jetzt einmal nachricht_hinterlassen auf und halte "
+    "fest, was er bisher gesagt hat. Erfinde nichts; fehlt der Name, nimm 'unbekannt'."
+)
 # Ausgabe in 20-ms-Rahmen (Telefon-Codec-Rahmen; auch WebRTC sendet 20 ms)
 AUSGABE_10MS_STUECKE = 2
 # Waehrend Nami spricht, unterbricht der Anrufer erst ab so vielen Woertern (gegen "mhm", "ja", "okay")
@@ -290,22 +296,63 @@ async def gespraech_fuehren(
             await runner.cancel()
 
         abschied_laeuft.append(asyncio.create_task(notbremse()))
-        abschlussnotiz(sitzung, art, zusammenfassung)
         logger.info(f"Gespraech beendet: {art}")
         abschied = TTSSpeakFrame(ABSCHIED[art])
         abschied.interruptible = False
+        if art in SPAM_ARTEN:
+            abschlussnotiz(sitzung, art, zusammenfassung)
         await worker.queue_frames([abschied])
+        if art not in SPAM_ARTEN:
+            await anliegen_retten()
+            abschlussnotiz(sitzung, art, NICHT_NOTIERT if anliegen_offen(sitzung) else "")
         await beenden()
 
+    rettung = asyncio.Lock()
+    redet = False
+
+    async def anliegen_retten() -> None:
+        """Hat der Anrufer etwas gesagt, aber Nami noch nichts notiert, holt das Modell das stumm nach."""
+        async with rettung:  # Auflegen und Verbindungsende koennen zusammenfallen
+            if sitzung.nachrichten_anzahl:
+                return
+            await asyncio.sleep(RETTEN_NACHLAUF)  # die Erkennung liefert die letzten Woerter etwas spaeter
+            ende = time.monotonic() + RETTEN_SATZENDE
+            while redet and time.monotonic() < ende:
+                await asyncio.sleep(0.05)
+            if not anliegen_offen(sitzung):
+                return
+            sitzung.legt_auf = True
+            kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, RETTEN_HINWEIS)})
+            await worker.queue_frames([LLMRunFrame()])
+            ende = time.monotonic() + RETTEN_MODELL
+            while anliegen_offen(sitzung) and time.monotonic() < ende:
+                await asyncio.sleep(0.05)
+
+    NICHT_NOTIERT = "Der Anrufer hat etwas gesagt, die Nachricht konnte aber nicht notiert werden."
+
+    async def anrufer_weg() -> None:
+        await anliegen_retten()
+        if anliegen_offen(sitzung):
+            abschlussnotiz(sitzung, NORMAL, NICHT_NOTIERT)
+        await runner.cancel()
+
     sitzung.auflegen = auflegen
+    sitzung.anrufer_weg = anrufer_weg
     schutz = sitzung.schutz
 
     async def zum_schluss_kommen(grund: str) -> None:
         text = f"{grund} Komm jetzt zum Schluss: notiere das Anliegen mit nachricht_hinterlassen, verabschiede dich und leg auf."
         kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, text)})
 
+    @nutzer.event_handler("on_user_turn_started")
+    async def faengt_an(_agg, _strategie):
+        nonlocal redet
+        redet = True
+
     @nutzer.event_handler("on_user_turn_stopped")
     async def gesagt(_agg, _strategie, nachricht):
+        nonlocal redet
+        redet = False
         ergebnis = schutz.aeusserung(nachricht.content or "")
         if sitzung.klasse is not Klasse.UNBEKANNT:
             return
@@ -350,7 +397,7 @@ async def gespraech_fuehren(
 
     @transport.event_handler("on_client_disconnected")
     async def getrennt(_transport, _client):
-        await runner.cancel()
+        await anrufer_weg()
 
     async def waechter() -> None:
         # Unbekannte duerfen das Gespraech nicht beliebig ausdehnen; nach gueltiger PIN gilt das nicht mehr
@@ -437,7 +484,7 @@ async def sip_anruf_fuehren(transport, sitzung: Sitzung, dienste: Sprachdienste,
     k = sitzung.konfig
 
     async def ende(*_args) -> None:
-        await sitzung.beenden()
+        await (sitzung.anrufer_weg or sitzung.beenden)()
 
     # Nicht zustande gekommen (besetzt, aufgelegt beim Klingeln): sonst liefe die Pipeline ewig
     for ereignis in ("on_dialout_stopped", "on_dialout_error", "on_dialin_stopped", "on_dialin_error"):

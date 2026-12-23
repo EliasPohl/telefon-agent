@@ -204,7 +204,7 @@ def test_kosten_nennt_fremde(tmp_path):
 
 # --- Ganzes Gespraech durch gespraech_fuehren --------------------------------
 
-def gespraech(tmp_path, monkeypatch, sagt=(), antwort=None, ansage=None, nachricht_vorab=False):
+def gespraech(tmp_path, monkeypatch, sagt=(), antwort=None, ansage=None, anrufer_legt_auf=False):
     """Fuehrt ein Gespraech mit Attrappen fuer Erkennung, Modell und Stimme. Gibt (Dauer, Gesprochenes, Notizen) zurueck."""
     from pipecat.processors.frame_processor import FrameProcessor
     from pipecat.services.llm_service import LLMService
@@ -253,13 +253,14 @@ def gespraech(tmp_path, monkeypatch, sagt=(), antwort=None, ansage=None, nachric
             if not isinstance(frame, LLMContextFrame):
                 await self.push_frame(frame, direction)
                 return
-            if callable(antwort):
-                name, args = antwort()
+            text = antwort() if callable(antwort) else antwort or "Aha."
+            if isinstance(text, tuple):
+                name, args = text
                 await self.run_function_calls([FunctionCallFromLLM(
                     function_name=name, tool_call_id="1", arguments=args, context=frame.context)])
                 return
             await self.push_frame(LLMFullResponseStartFrame())
-            await self.push_frame(LLMTextFrame(antwort or "Aha."))
+            await self.push_frame(LLMTextFrame(text))
             await self.push_frame(LLMFullResponseEndFrame())
 
     class Tts(TTSService):
@@ -287,7 +288,7 @@ def gespraech(tmp_path, monkeypatch, sagt=(), antwort=None, ansage=None, nachric
             await super().process_frame(frame, direction)
             await self.push_frame(frame, direction)
 
-    monkeypatch.setattr(p, "STILLE_SEKUNDEN", 0.6)
+    monkeypatch.setattr(p, "STILLE_SEKUNDEN", 3 if anrufer_legt_auf else 0.6)
     s, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
     t = T()
 
@@ -300,6 +301,8 @@ def gespraech(tmp_path, monkeypatch, sagt=(), antwort=None, ansage=None, nachric
             for pause, text in sagt:
                 await t.ein.push_frame(TranscriptionFrame(text=text, user_id="", timestamp="", finalized=True))
                 await asyncio.sleep(pause)
+            if anrufer_legt_auf:
+                await t._call_event_handler("on_client_disconnected", None)
 
         async def rauschen():  # Stille im Ton, damit VAD und Smart Turn laufen
             while True:
@@ -328,14 +331,53 @@ def test_stille_fragt_nach_und_legt_auf(tmp_path, monkeypatch, ansage):
 
 def test_werbung_wird_sofort_beendet(tmp_path, monkeypatch):
     _, gesprochen, notizen = gespraech(
-        tmp_path, monkeypatch, sagt=[(5, "Guten Tag, ich habe ein tolles Stromangebot fuer Sie")],
+        tmp_path, monkeypatch, sagt=[(1.5, "Guten Tag, ich habe ein tolles Stromangebot fuer Sie")], anrufer_legt_auf=True,  # legt mitten im Abschied auf
+       
         antwort=lambda: ("spam_abweisen", {"art": "werbung", "zusammenfassung": "Stromanbieter"}))
     assert "kein Interesse" in " ".join(gesprochen)
     assert [(n["einstufung"], n["anliegen"], n["von"]) for n in notizen] == [("werbung", "Stromanbieter", FREMD)]
 
 
+NOTIZ = ("nachricht_hinterlassen", {"name": "unbekannt", "anliegen": "Schluessel liegt bei der Nachbarin", "rueckruf": False})
+SCHLUESSEL_SATZ = "Der Schluessel liegt noch bei mir, hier ist die Nachbarin"
+
+
+@pytest.mark.parametrize("legt_auf", [False, True])
+def test_anliegen_geht_nicht_verloren(tmp_path, monkeypatch, legt_auf):
+    """Nami fragt nach, der Anrufer verstummt oder legt auf: das Gesagte wird trotzdem notiert, genau einmal."""
+    runden = []
+
+    def antwort():
+        runden.append(1)
+        return "Moechten Sie einen Rueckruf?" if len(runden) == 1 else NOTIZ
+
+    _, gesprochen, notizen = gespraech(tmp_path, monkeypatch, sagt=[(1.5, SCHLUESSEL_SATZ)], antwort=antwort, anrufer_legt_auf=legt_auf)
+    assert [(n["einstufung"], n["anliegen"]) for n in notizen] == [("normal", NOTIZ[1]["anliegen"])]
+    assert (a.ABSCHIED["stille"] in gesprochen) is not legt_auf
+    assert len(runden) == 2
+
+
+def test_auflegen_mitten_im_satz_und_modell_versagt(tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "RETTEN_MODELL", 0.5)
+    _, _, notizen = gespraech(tmp_path, monkeypatch, sagt=[(0, SCHLUESSEL_SATZ)], antwort="Aha.", anrufer_legt_auf=True)
+    assert len(notizen) == 1 and "nicht notiert" in notizen[0]["anliegen"]
+
+
+def test_auflegen_ohne_ein_wort_beendet_sofort(tmp_path, monkeypatch):
+    dauer, _, notizen = gespraech(tmp_path, monkeypatch, anrufer_legt_auf=True)
+    assert dauer < 5 and notizen == []
+
+
+def test_anruf_beenden_erinnert_einmal_an_die_nachricht(tmp_path):
+    s, w, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
+    assert rufe(w["anruf_beenden"])["ok"]  # nichts gesagt: nichts zu notieren
+    s.schutz.aeusserung(SCHLUESSEL_SATZ)
+    assert [rufe(w["anruf_beenden"])["ok"] for _ in range(2)] == [False, True]
+
+
 def test_zeitlimit_endet_auch_wenn_der_anrufer_weiterredet(tmp_path, monkeypatch):
     monkeypatch.setattr(a, "FRISTEN_FREMD", a.Fristen(1, 3))
+    monkeypatch.setattr(p, "RETTEN_MODELL", 0.5)
     dauer, gesprochen, notizen = gespraech(
         tmp_path, monkeypatch, sagt=[(0.4, " ".join(random.sample(WOERTER, 7))) for _ in range(60)])
     assert dauer < 12 and "Ich muss jetzt leider auflegen" in " ".join(gesprochen)

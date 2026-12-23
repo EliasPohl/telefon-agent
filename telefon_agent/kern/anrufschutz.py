@@ -33,7 +33,7 @@ ABSCHIED = {
 NACHFRAGE_STILLE = "Hallo, sind Sie noch da?"
 
 STILLE_SEKUNDEN = 12  # so lange darf nach Namis letztem Wort nichts kommen; danach einmal nachfragen, dann auflegen
-MIN_WOERTER_SPAM = 5  # vorher ist es zu frueh fuer ein Urteil
+MIN_WOERTER = 5  # vorher ist es zu frueh fuer ein Urteil, und es gibt noch kein Anliegen
 MAX_NACHRICHTEN_FREMD = 3  # je Gespraech
 WIEDERHOLUNG_WOERTER = 6  # kuerzere Saetze ("Hallo, hoeren Sie mich?") zaehlen nie als Schleife
 WIEDERHOLUNG_HINWEIS, WIEDERHOLUNG_ENDE = 3, 4

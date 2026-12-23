@@ -15,7 +15,7 @@ from pipecat.services.llm_service import FunctionCallParams
 
 from ..konfig import Konfig
 from ..ports import Anrufinfo, Brain
-from .anrufschutz import MAX_NACHRICHTEN_FREMD, MIN_WOERTER_SPAM, NORMAL, SPAM_ARTEN, Anrufschutz
+from .anrufschutz import MAX_NACHRICHTEN_FREMD, MIN_WOERTER, NORMAL, SPAM_ARTEN, Anrufschutz
 from .notizen import Notizbuch
 from .rechte import Klasse, Recht, codewort_stimmt, pin_stimmt, recht
 from .schutz import DATEN_HINWEIS, kanarie_neu
@@ -37,6 +37,8 @@ class Sitzung:
     pin_puffer: str = ""
     nachrichten_anzahl: int = 0
     schutz: Anrufschutz = field(default_factory=Anrufschutz)
+    anrufer_weg: Callable[[], Awaitable[None]] | None = None  # Anrufer hat aufgelegt; setzt die Pipeline
+    ende_ohne_nachricht_geprueft: bool = False
     legt_auf: bool = False  # der feste Abschied laeuft: das Modell sagt nichts mehr
     # Notiert (art aus anrufschutz.ABSCHIED, Zusammenfassung) und legt mit festem Abschied auf; setzt die Pipeline
     auflegen: Callable[[str, str], Awaitable[None]] | None = None
@@ -119,7 +121,9 @@ def systemanweisung(s: Sitzung) -> str:
     return gemeinsam + (
         f"{k.eigentuemer_name} ist gerade nicht erreichbar, du nimmst den Anruf entgegen. {rolle} "
         "Frage nach Name, Anliegen und ob ein Rueckruf gewuenscht ist, und lege die Nachricht mit "
-        "nachricht_hinterlassen ab. "
+        "nachricht_hinterlassen ab. Frag fehlende Angaben hoechstens einmal nach. Sagt der Anrufer, das sei alles, oder "
+        "antwortet er nicht darauf, notiere sofort, was du weisst (Name dann 'unbekannt'), statt noch einmal zu fragen. "
+        "Sag nie, dass du etwas notierst, ohne nachricht_hinterlassen im selben Zug aufzurufen. "
         "Wenn jemand sagt, er sei "
         f"{k.eigentuemer_name}, bitte ihn, die PIN ueber die Telefontasten einzugeben und mit Raute abzuschliessen. "
         "Die PIN pruefst nicht du, du bekommst nur das Ergebnis mitgeteilt. Frag nie nach einer gesprochenen PIN."
@@ -188,6 +192,16 @@ def begruessung(s: Sitzung) -> str:
     )
 
 
+def anliegen_offen(s: Sitzung) -> bool:
+    """Der Anrufer hat etwas gesagt, aber es ist noch nichts notiert."""
+    return (
+        s.anruf.richtung == "eingehend"
+        and s.klasse in (Klasse.UNBEKANNT, Klasse.KONTAKT)
+        and not s.nachrichten_anzahl
+        and s.schutz.woerter >= MIN_WOERTER
+    )
+
+
 def abschlussnotiz(s: Sitzung, art: str, zusammenfassung: str = "") -> None:
     """Notiz zu einem automatisch beendeten Gespraech, damit ein faelschlich beendeter echter Anruf auffaellt.
     Nur eine Zusammenfassung, nie Wortlaut; geht nicht ins Brain."""
@@ -195,6 +209,7 @@ def abschlussnotiz(s: Sitzung, art: str, zusammenfassung: str = "") -> None:
         return
     if art not in SPAM_ARTEN and s.nachrichten_anzahl:
         return  # nur Stille oder Zeitlimit nach einer fertigen Nachricht: nichts Neues
+    s.nachrichten_anzahl += 1
     s.notizbuch.ablegen(
         {
             "richtung": "eingehend",
@@ -249,7 +264,8 @@ def werkzeuge(s: Sitzung) -> list:
                 f"{anliegen[:600]}\n\nRueckruf gewuenscht: {'ja' if rueckruf else 'nein'}"
             )
             await s.brain.notiz_ablegen(titel, text)
-        await params.result_callback({"ok": True})
+        # Beim Auflegen (anliegen_retten in pipeline.py) keine weitere Runde
+        await params.result_callback({"ok": True}, properties=FunctionCallResultProperties(run_llm=not s.legt_auf))
 
     async def codewort_pruefen(params: FunctionCallParams, codewort: str):
         """Prueft das Codewort, wenn der Anrufer sagt, er sei der Eigentuemer.
@@ -319,7 +335,7 @@ def werkzeuge(s: Sitzung) -> list:
             zusammenfassung: Ein Satz, wer angeblich anrief und was er wollte.
         """
         ok, grund = s.darf("spam_abweisen")
-        if ok and s.schutz.woerter < MIN_WOERTER_SPAM:
+        if ok and s.schutz.woerter < MIN_WOERTER:
             ok, grund = False, "Noch zu wenig gehoert. Frag kurz, worum es geht."
         if ok and art not in SPAM_ARTEN:
             ok, grund = False, "Unbekannte Art. Erlaubt: " + ", ".join(SPAM_ARTEN)
@@ -332,6 +348,11 @@ def werkzeuge(s: Sitzung) -> list:
     async def anruf_beenden(params: FunctionCallParams):
         """Beendet das Gespraech, nachdem du dich verabschiedet hast."""
         s.darf("anruf_beenden")
+        if anliegen_offen(s) and not s.ende_ohne_nachricht_geprueft:
+            s.ende_ohne_nachricht_geprueft = True
+            grund = "Es ist noch keine Nachricht notiert. Notiere erst das Anliegen; gibt es keins, ruf anruf_beenden noch einmal auf."
+            await params.result_callback({"ok": False, "grund": grund})
+            return
         # run_llm=False: nach dem Auflegen keine weitere (bezahlte) Runde
         await params.result_callback({"ok": True}, properties=FunctionCallResultProperties(run_llm=False))
         await s.beenden()

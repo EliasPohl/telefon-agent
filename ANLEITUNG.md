@@ -348,6 +348,7 @@ in der `.env` die Tailscale-Adresse des Handys ein: `SIP_ERLAUBTE_NETZE=100.x.y.
   - Höchstens 4 Minuten je Gespräch, nach notierter Nachricht noch 1 Minute. Ständige Wiederholung beendet es früher.
   - Kurzmodus (100 Sekunden): ab der Tagesgrenze `MAX_FREMDKOSTEN_PRO_TAG` und für Nummern, die in 30 Tagen
     zweimal als Spam auffielen. Ab der doppelten Tagesgrenze hören Unbekannte „besetzt“.
+  - Verstummt der Anrufer oder legt er auf, bevor etwas notiert ist, hält Nami das bisher Gesagte trotzdem fest.
   - Jedes automatische Ende steht mit Einstufung in den Nachrichten, damit ein Irrtum auffällt.
 - **Abgehend:** Nami lässt das Handy wählen (`X-VSA-Dial`), weiterhin nur Nummern aus
   `ANRUF_ZIELE_ERLAUBT` und höchstens 5 pro Tag. Notrufnummern wählt die App nie.
