@@ -10,6 +10,9 @@ from __future__ import annotations
 from ..konfig import Konfig
 
 
+from loguru import logger
+
+
 class Sprachdienste:
     def __init__(self, konfig: Konfig):
         self.k = konfig
@@ -44,7 +47,17 @@ class Sprachdienste:
         )
 
     def tts(self):
-        """TTS_ANBIETER: deepgram | pocket (lokal, kostenlos) | qwen3 (Platzhalter)."""
+        """TTS_ANBIETER: deepgram | pocket (lokal, kostenlos) | qwen3 (Namis Stimme vom PC, Rueckfall Pocket)."""
+        from ..kern.aussprache import sprechtext
+
+        async def gesprochen(text: str, _art: str) -> str:
+            return sprechtext(text)
+
+        dienst = self._tts()
+        dienst.add_text_transformer(gesprochen)
+        return dienst
+
+    def _tts(self):
         a = self.k.tts_anbieter
         if a == "deepgram":
             from pipecat.services.deepgram.tts import DeepgramTTSService
@@ -54,14 +67,14 @@ class Sprachdienste:
                 base_url=f"wss://{self.k.deepgram_host}",
                 settings=DeepgramTTSService.Settings(voice=self.k.tts_stimme or "aura-2-viktoria-de"),
             )
-        if a == "qwen3":
-            # shortcut: nur die Schnittstelle (24 kHz, satzweise); Modellwahl kommt spaeter
-            raise NotImplementedError("TTS_ANBIETER=qwen3 ist noch ein Platzhalter")
-        if a != "pocket":
+        if a not in ("pocket", "qwen3"):
             raise ValueError(f"Unbekannter TTS_ANBIETER: {a}")
         from pipecat.services.pocket_tts.tts import PocketTTSService
         from pipecat.transcriptions.language import Language
 
+        if a == "qwen3":
+            # Pocket mit der Katalogstimme bleibt als Rueckfall geladen: der Anruf darf nie stumm bleiben
+            return _qwen3_klasse(PocketTTSService)(url=self.k.tts_qwen_url, stimme=self.k.tts_stimme or "v3")
         # Eine Referenz-WAV klont die Stimme; sonst eine Katalogstimme
         stimme = self.k.tts_referenz_wav or self.k.tts_stimme or "alba"
         return PocketTTSService(settings=PocketTTSService.Settings(voice=stimme, language=Language.DE))
@@ -69,9 +82,14 @@ class Sprachdienste:
     async def ansage_audio(self, text: str, rate: int, verzeichnis: str) -> bytes | None:
         """Feste Ansage als 16-bit-PCM (mono) in der Ausgabe-Rate, einmal erzeugt und dann aus dem Cache.
 
-        Nur fuer Deepgram (REST). Sonst None: dann spricht die TTS den Text wie gewohnt.
+        Fuer Deepgram (REST) und qwen3. Sonst None: dann spricht die TTS den Text wie gewohnt.
         Der Schluessel des Caches enthaelt Stimme, Rate und Text, eine Aenderung erzeugt also neu.
         """
+        from ..kern.aussprache import sprechtext
+
+        text = sprechtext(text)
+        if self.k.tts_anbieter == "qwen3":
+            return await self._qwen3_ansage(text, rate, verzeichnis)
         if self.k.tts_anbieter != "deepgram":
             return None
         import hashlib
@@ -98,3 +116,111 @@ class Sprachdienste:
         datei.parent.mkdir(parents=True, exist_ok=True)
         datei.write_bytes(r.content)
         return r.content
+
+    def _qwen3_datei(self, text: str, verzeichnis: str):
+        import hashlib
+        from pathlib import Path
+
+        schluessel = f"qwen3|{self.k.tts_stimme or 'v3'}|{text}".encode()
+        return Path(verzeichnis) / "ansagen" / f"{hashlib.sha256(schluessel).hexdigest()[:24]}.pcm24k"
+
+    async def qwen3_vorbereiten(self, text: str, verzeichnis: str) -> None:
+        """Beim Start einmal mit Namis Stimme rendern. Waehrend eines Anrufs nie: der Dienst arbeitet nur eins nach dem anderen."""
+        from ..kern.aussprache import sprechtext
+
+        datei = self._qwen3_datei(sprechtext(text), verzeichnis)
+        if datei.exists():
+            return
+        try:
+            rate, roh = await qwen3_holen(self.k.tts_qwen_url, self.k.tts_stimme or "v3", sprechtext(text), erstes_timeout=30)
+        except Exception as fehler:
+            logger.warning(f"Begruessung mit Namis Stimme nicht vorbereitet ({type(fehler).__name__}), Anrufe nutzen den Strom")
+            return
+        if rate != 24000:
+            from pipecat.audio.utils import create_file_resampler
+
+            roh = await create_file_resampler().resample(roh, rate, 24000)
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        datei.write_bytes(roh)
+        logger.info("Begruessung mit Namis Stimme vorbereitet")
+
+    async def _qwen3_ansage(self, text: str, rate: int, verzeichnis: str) -> bytes | None:
+        from pipecat.audio.utils import create_file_resampler
+
+        datei = self._qwen3_datei(text, verzeichnis)
+        if not datei.exists():
+            return None  # noch nicht vorbereitet: die TTS spricht im Strom (mit Rueckfall auf Pocket)
+        return await create_file_resampler().resample(datei.read_bytes(), 24000, rate)
+
+
+QWEN3_ERSTES_TIMEOUT = 1.5  # s bis zum ersten Ton; gemessen meist 0,3-0,5 s, laenger heisst: Dienst belegt oder aus
+
+
+async def qwen3_strom(url: str, stimme: str, text: str, erstes_timeout: float = QWEN3_ERSTES_TIMEOUT):
+    """Startet den Strom beim PC-Dienst. Gibt (rate, Rest-Iterator) zurueck, sobald der erste Ton da ist.
+
+    Wirft, wenn der Dienst nicht antwortet oder nicht rechtzeitig Ton liefert."""
+    import asyncio
+
+    import httpx
+
+    client = httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=erstes_timeout))
+    try:
+        anfrage = client.build_request("POST", f"{url.rstrip('/')}/v1/audio/speech/stream", json={"input": text, "voice": stimme})
+        antwort = await asyncio.wait_for(client.send(anfrage, stream=True), erstes_timeout)
+        antwort.raise_for_status()
+        rate = int(antwort.headers.get("X-Sample-Rate", "24000"))
+        stuecke = antwort.aiter_bytes()
+        erstes = await asyncio.wait_for(stuecke.__anext__(), erstes_timeout)
+    except BaseException:
+        await client.aclose()
+        raise
+
+    async def rest():
+        try:
+            yield erstes
+            async for stueck in stuecke:
+                yield stueck
+        finally:
+            await antwort.aclose()
+            await client.aclose()
+
+    return rate, rest()
+
+
+async def qwen3_holen(url: str, stimme: str, text: str, erstes_timeout: float = QWEN3_ERSTES_TIMEOUT) -> tuple[int, bytes]:
+    rate, strom = await qwen3_strom(url, stimme, text, erstes_timeout)
+    roh = b"".join([s async for s in strom])
+    return rate, roh[: len(roh) // 2 * 2]
+
+
+def _qwen3_klasse(basis):
+    """Pocket-Dienst, der zuerst Namis eigene Stimme vom PC holt und nur bei Ausfall selbst spricht."""
+    from loguru import logger
+
+    class Qwen3TTSService(basis):
+        def __init__(self, *, url: str, stimme: str, **kwargs):
+            from pipecat.transcriptions.language import Language
+
+            super().__init__(settings=basis.Settings(voice="alba", language=Language.DE), **kwargs)
+            self._qwen_url, self._qwen_stimme = url, stimme
+
+        async def run_tts(self, text: str, context_id: str):
+            try:
+                rate, strom = await qwen3_strom(self._qwen_url, self._qwen_stimme, text)
+            except Exception as fehler:
+                logger.warning(f"Nami-Stimme nicht verfuegbar ({type(fehler).__name__}), spreche mit Pocket")
+                async for frame in super().run_tts(text, context_id):
+                    yield frame
+                return
+            await self.start_tts_usage_metrics(text)
+            try:
+                async for frame in self._stream_audio_frames_from_iterator(strom, in_sample_rate=rate, context_id=context_id):
+                    await self.stop_ttfb_metrics()
+                    yield frame
+            except Exception as fehler:  # Abriss mitten im Satz: Rest faellt weg, der Anruf laeuft weiter
+                logger.warning(f"Nami-Stimme abgebrochen: {type(fehler).__name__}")
+            finally:
+                await self.stop_ttfb_metrics()
+
+    return Qwen3TTSService

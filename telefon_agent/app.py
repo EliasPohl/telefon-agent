@@ -36,7 +36,7 @@ from .adapter.schluessel import LokalSchluessel, RoflSchluessel
 from .adapter.sprachdienste import Sprachdienste
 from .adapter.telefonie_sip import SipTelefonie, sip_nummer
 from .adapter.telefonie_twilio import TwilioTelefonie, signatur_gueltig, twiml_ansage
-from .kern.gespraech import Sitzung
+from .kern.gespraech import Sitzung, ansage_text
 from .kern.kosten import Kostenbuch
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
@@ -189,6 +189,8 @@ def app_bauen(z: Zustand) -> FastAPI:
 
     @asynccontextmanager
     async def lebenszeit(_app):
+        if k.tts_anbieter == "qwen3":
+            im_hintergrund(z.dienste.qwen3_vorbereiten(ansage_text(k), k.datenverzeichnis))
         if z.sip is not None and (k.sip_server or k.sip_modus == "server"):
             im_hintergrund(z.sip.bereitschaft(sip_gespraech))
         yield
