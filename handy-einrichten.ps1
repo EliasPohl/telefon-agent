@@ -42,7 +42,7 @@ if (-not $Weiter) {
 }
 Write-Host "`nAm Handy im Wireless-Debugging-Fenster oben: 'IP-Adresse und Port' (nicht der Kopplungs-Port)."
 $ziel = if ($Ziel) { $Ziel } else { Read-Host 'Adresse:Port fuer die Verbindung' }
-Invoke-Adb connect $ziel
+if ($ziel -match ':') { Invoke-Adb connect $ziel }  # sonst schon per mDNS verbunden (Seriennummer)
 $env:ANDROID_SERIAL = $ziel
 $modell = (& $adb shell getprop ro.product.model).Trim(); $android = (& $adb shell getprop ro.build.version.release).Trim()
 Write-Host "Verbunden: $modell, Android $android"
@@ -68,6 +68,11 @@ Invoke-Adb shell pm grant $shizuku android.permission.WRITE_SECURE_SETTINGS
 & $adb shell monkey -p $shizuku -c android.intent.category.LAUNCHER 1 | Out-Null
 Wait-Enter "Am Handy in Shizuku: 'Ueber kabelloses Debugging starten' > koppeln (falls gefragt) > Starten. Laeuft es, zeigt Shizuku 'laeuft'."
 $ErrorActionPreference = 'Continue'  # PowerShell 5.1 macht aus stderr von adb sonst einen Abbruch
+# Der Start in Shizuku startet adb am Handy neu (neuer Port): alte Verbindung trennen, ueber mDNS neu verbinden
+if ($ziel -match ':') { & $adb disconnect $ziel 2>&1 | Out-Null }
+Remove-Item Env:ANDROID_SERIAL
+& $adb wait-for-device
+$env:ANDROID_SERIAL = (& $adb get-serialno).Trim()
 $ausgabe = if ((& $adb shell ps -A 2>&1 | Out-String) -match 'shizuku_server') { 'already running' } else { '' }
 if ($ausgabe -notmatch 'already running') {
     Write-Host 'Shizuku laeuft noch nicht; ich starte es vom PC. Dann startet es nach einem Neustart nicht von selbst.'
