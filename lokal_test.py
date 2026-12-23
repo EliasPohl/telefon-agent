@@ -23,12 +23,13 @@ if os.environ["TTS_ANBIETER"] == "deepgram":
 
 from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
 from pipecat.evals.transport import EvalTransportParams
-from pipecat.runner.types import RunnerArguments
+from pipecat.runner.types import EvalRunnerArguments, RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import TransportParams
 
 from telefon_agent.adapter.brain_stub import BrainNichtVerbunden
 from telefon_agent.adapter.sprachdienste import Sprachdienste
+from telefon_agent.kern.anrufschutz import MIN_WOERTER
 from telefon_agent.kern.gespraech import Sitzung
 from telefon_agent.kern.kosten import Kostenbuch
 from telefon_agent.kern.latenz import Latenzbuch
@@ -71,6 +72,9 @@ async def bot(runner_args: RunnerArguments):
         weiterleiten=_nichts,
         beenden=_nichts,
     )
+    if isinstance(runner_args, EvalRunnerArguments):
+        # Text laeuft an der Spracherkennung vorbei und wird nicht gezaehlt; ohne das griffen spam_abweisen und die Notizpflicht nie
+        sitzung.schutz.woerter = MIN_WOERTER
     # Browser (WebRTC) oder Eval-Harness (pipecat.evals, Text-Modus)
     transport = await create_transport(
         runner_args,
