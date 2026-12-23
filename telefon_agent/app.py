@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from .adapter.brain_stub import BrainNichtVerbunden
 from .adapter.abrechnung import Kostenstelle, Zugaenge
 from .adapter.brain_tunnel import BrainTunnel
-from .adapter.schluessel import LokalSchluessel, RoflSchluessel
+from .adapter.schluessel import LokalSchluessel, RoflSchluessel, tunnel_schluessel
 from .adapter.sprachdienste import Sprachdienste
 from .adapter.telefonie_sip import SipTelefonie, sip_nummer
 from .adapter.telefonie_twilio import TwilioTelefonie, signatur_gueltig, twiml_ansage
@@ -40,11 +40,11 @@ from .kern.gespraech import Sitzung
 from .kern.kosten import Kostenbuch
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
-from .kern.rechte import Klasse, klasse_fuer, nummer_normal
+from .kern.rechte import Klasse, PinSperre, klasse_fuer, nummer_normal
 from .kern.schutz import DATEN_HINWEIS
 from .konfig import Konfig
 from .ports import Anrufinfo, Brain
-from .tunnel.protokoll import METADATEN_SCHLUESSEL, EnklavenSchluessel
+from .tunnel.protokoll import METADATEN_SCHLUESSEL
 
 TOKEN_GUELTIG_SEKUNDEN = 120  # ausgehend: Klingeln bis Annahme
 UNBEKANNT_MAX_PRO_STUNDE = 3
@@ -71,6 +71,7 @@ class Zustand:
     latenzbuch: Latenzbuch | None = None
     kostenbuch: Kostenbuch | None = None
     kostenstelle: Kostenstelle | None = None
+    pin_sperre: PinSperre = field(default_factory=PinSperre)  # gilt ueber alle Anrufe
     udp: dict | None = None  # Ergebnis der STUN-Probe, einmal je Start
     sip: SipTelefonie | None = None
     aufgaben: set = field(default_factory=set)  # laufende SIP-Gespraeche (starke Referenzen)
@@ -108,14 +109,6 @@ class Zustand:
             return False
         self.ausgehend_heute = (tag, anzahl + 1)
         return True
-
-
-def tunnel_schluessel(schluessel) -> EnklavenSchluessel:
-    """Feste Tunnel-Schluessel aus dem Schluessel-Port (in ROFL: nur in der Enklave)."""
-    return EnklavenSchluessel.aus_saatgut(
-        schluessel.datenschluessel("tunnel-x25519"),
-        schluessel.datenschluessel("tunnel-mlkem-1") + schluessel.datenschluessel("tunnel-mlkem-2"),
-    )
 
 
 def zustand_aus_konfig(k: Konfig) -> Zustand:
@@ -157,6 +150,7 @@ def app_bauen(z: Zustand) -> FastAPI:
             brain=z.brain,
             weiterleiten=weiterleiten,
             beenden=noch_nicht_bereit,
+            pin_sperre=z.pin_sperre,
         )
 
     async def sip_gespraech(transport, daten: dict, start, info: Anrufinfo | None = None) -> None:
