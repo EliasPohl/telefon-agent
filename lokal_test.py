@@ -23,7 +23,7 @@ if os.environ["TTS_ANBIETER"] == "deepgram":
 
 from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
 from pipecat.evals.transport import EvalTransportParams
-from pipecat.runner.types import EvalRunnerArguments, RunnerArguments
+from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import TransportParams
 
@@ -72,9 +72,6 @@ async def bot(runner_args: RunnerArguments):
         weiterleiten=_nichts,
         beenden=_nichts,
     )
-    if isinstance(runner_args, EvalRunnerArguments):
-        # Text laeuft an der Spracherkennung vorbei und wird nicht gezaehlt; ohne das griffen spam_abweisen und die Notizpflicht nie
-        sitzung.schutz.woerter = MIN_WOERTER
     # Browser (WebRTC) oder Eval-Harness (pipecat.evals, Text-Modus)
     transport = await create_transport(
         runner_args,
@@ -83,6 +80,9 @@ async def bot(runner_args: RunnerArguments):
             "eval": lambda: EvalTransportParams(audio_in_enabled=True, audio_out_enabled=True),
         },
     )
+    if getattr(runner_args, "transport_type", None) == "eval":  # setzt create_transport
+        # Text laeuft an der Spracherkennung vorbei und wird nicht gezaehlt; ohne das griffen spam_abweisen und die Notizpflicht nie
+        sitzung.schutz.woerter = MIN_WOERTER
     m = Messwerte()
     beginn = time.monotonic()
     try:
