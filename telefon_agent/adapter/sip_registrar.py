@@ -25,6 +25,7 @@ from loguru import logger
 INTERN = "nami"
 REALM = "nami"
 NONCE_SEKUNDEN = 300
+ANMELDE_DAUER = 60  # s; kurz, damit die Gateway-App bald merkt, wenn Nami weg ist, und das Handy dann normal klingelt
 MAX_NACHRICHT = 64 * 1024  # Schutz gegen riesige Nachrichten
 
 # Heimnetz, Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) und die eigene Maschine
@@ -244,7 +245,7 @@ class Registrar:
             if kontakt := re.search(r"<([^>]+)>", kopf(text, "Contact", "m")):
                 self.kontakte[name] = kontakt.group(1)
             logger.info(f"SIP-Konto angemeldet: {'Gateway' if name == self.gateway_benutzer else 'Nami'}")
-        self._antworten(text, von, "200 OK", f"Contact: {kopf(text, 'Contact', 'm')};expires={0 if abmelden else 300}\r\n")
+        self._antworten(text, von, "200 OK", f"Contact: {kopf(text, 'Contact', 'm')};expires={0 if abmelden else ANMELDE_DAUER}\r\n")
 
     def _digest_ok(self, text: str, uri_zeile: str, name: str) -> bool:
         auth = kopf(text, "Authorization")

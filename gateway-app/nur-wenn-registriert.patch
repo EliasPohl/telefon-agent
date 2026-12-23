@@ -1,0 +1,66 @@
+From c5b40c7839bc183a96a2fe4e6547d373837cb309 Mon Sep 17 00:00:00 2001
+From: DjKhalories <elias2003ber@gmail.com>
+Date: Wed, 23 Dec 2026 21:00:52 +0100
+Subject: [PATCH] Leave incoming calls to the phone while SIP is not registered
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/build.gradle.kts                                       | 2 +-
+ .../io/github/sparkcyf/voicesipagent/app/GatewayRuntime.kt | 2 ++
+ .../sparkcyf/voicesipagent/telephony/CellularEndpoint.kt   | 7 +++++++
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d28b5e2..2c4ae23 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -14,7 +14,7 @@ android {
+         minSdk = 30
+         targetSdk = 36
+         versionCode = 9
+-        versionName = "0.4.4"
++        versionName = "0.4.4-nami.1"
+         // Filter all transitive JNI libraries as well as PJSIP's own module outputs.
+         ndk {
+             //abiFilters += listOf("arm64-v8a", "x86_64")
+diff --git a/app/src/main/kotlin/io/github/sparkcyf/voicesipagent/app/GatewayRuntime.kt b/app/src/main/kotlin/io/github/sparkcyf/voicesipagent/app/GatewayRuntime.kt
+index 7532ffd..dd52ce1 100644
+--- a/app/src/main/kotlin/io/github/sparkcyf/voicesipagent/app/GatewayRuntime.kt
++++ b/app/src/main/kotlin/io/github/sparkcyf/voicesipagent/app/GatewayRuntime.kt
+@@ -147,6 +147,8 @@ class GatewayRuntime private constructor(context: Context) {
+         logger = { AppLog.i(it) },
+         defaultSlot = { settings.defaultSimSlot },
+         inboundExcluded = { settings.inboundExcludedSlots },
++        // Only take a call over while the PBX can answer it; otherwise the caller would hear busy.
++        inboundAllowed = { _health.value.loopbackTest || sip?.status?.ready == true },
+     )
+     /** [SipUserAgent] or [PjsipEndpoint], per [GatewaySettings.sipStack]. */
+     private var sip: CallEndpoint? = null
+diff --git a/telephony/src/main/kotlin/io/github/sparkcyf/voicesipagent/telephony/CellularEndpoint.kt b/telephony/src/main/kotlin/io/github/sparkcyf/voicesipagent/telephony/CellularEndpoint.kt
+index 8190f03..b558401 100644
+--- a/telephony/src/main/kotlin/io/github/sparkcyf/voicesipagent/telephony/CellularEndpoint.kt
++++ b/telephony/src/main/kotlin/io/github/sparkcyf/voicesipagent/telephony/CellularEndpoint.kt
+@@ -48,6 +48,8 @@ class CellularEndpoint(
+     private val defaultSlot: () -> Int = { DefaultSim.SYSTEM },
+     /** Slots whose incoming calls stay with the phone app; read at each incoming call. */
+     private val inboundExcluded: () -> Set<Int> = { emptySet() },
++    /** False leaves incoming calls ringing on the phone, e.g. while the PBX side is unreachable; read at each incoming call. */
++    private val inboundAllowed: () -> Boolean = { true },
+ ) : CallEndpoint {
+     override val name = "cellular"
+ 
+@@ -231,6 +233,11 @@ class CellularEndpoint(
+             Call.Details.DIRECTION_INCOMING -> {
+                 val h = handler
+                 val slot = sims.slotOf(details.accountHandle)
++                if (!inboundAllowed()) {
++                    log("leaving incoming call ${redactNumber(number)} to the phone app: SIP side not ready")
++                    reconcileCalls(); reportCalls()
++                    return
++                }
+                 if (!takesInbound(slot)) {
+                     log("leaving incoming call ${redactNumber(number)} on slot ${slot ?: "?"} to the phone app: not taken over")
+                     reconcileCalls(); reportCalls()
+-- 
+2.55.0.windows.5
+
