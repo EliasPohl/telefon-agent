@@ -37,6 +37,7 @@ class Konfig:
     tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram | qwen3 (Platzhalter)
     deepgram_api_key: str = ""
     deepgram_host: str = "api.eu.deepgram.com"  # EU-Endpunkt; US: api.deepgram.com
+    deepgram_mip_opt_out: bool = True  # Deepgram nutzt Anrufe sonst zum Trainieren (Model Improvement Program)
     tts_stimme: str = ""
     tts_referenz_wav: str = ""  # Pfad, fuer pocket/qwen3
 
@@ -99,6 +100,7 @@ class Konfig:
             tts_anbieter=os.getenv("TTS_ANBIETER", "pocket"),
             deepgram_api_key=os.getenv("DEEPGRAM_API_KEY", ""),
             deepgram_host=os.getenv("DEEPGRAM_HOST", "api.eu.deepgram.com"),
+            deepgram_mip_opt_out=os.getenv("DEEPGRAM_MIP_OPT_OUT", "1").strip().lower() not in ("0", "nein", "false"),
             tts_stimme=os.getenv("TTS_STIMME", ""),
             tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
             telefonie_anbieter=os.getenv("TELEFONIE_ANBIETER", "").strip().lower() or "sip",
