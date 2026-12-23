@@ -34,10 +34,11 @@ class Konfig:
 
     # Spracherkennung / Sprachausgabe (austauschbar)
     stt_anbieter: str = "deepgram"  # deepgram | whisper (lokal)
-    tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram | qwen3 (Platzhalter)
+    tts_anbieter: str = "pocket"  # pocket (lokal, kostenlos) | deepgram | qwen3 (Namis Stimme vom PC)
     deepgram_api_key: str = ""
     deepgram_host: str = "api.eu.deepgram.com"  # EU-Endpunkt; US: api.deepgram.com
     tts_stimme: str = ""
+    tts_qwen_url: str = "http://host.docker.internal:8771"  # Namis Stimmdienst auf dem PC (qwen3)
     tts_referenz_wav: str = ""  # Pfad, fuer pocket/qwen3
 
     # Telefonie: sip (beliebiger SIP-Anbieter, Standard) | twilio
@@ -100,6 +101,7 @@ class Konfig:
             deepgram_api_key=os.getenv("DEEPGRAM_API_KEY", ""),
             deepgram_host=os.getenv("DEEPGRAM_HOST", "api.eu.deepgram.com"),
             tts_stimme=os.getenv("TTS_STIMME", ""),
+            tts_qwen_url=os.getenv("TTS_QWEN_URL", "") or "http://host.docker.internal:8771",
             tts_referenz_wav=os.getenv("TTS_REFERENZ_WAV", ""),
             telefonie_anbieter=os.getenv("TELEFONIE_ANBIETER", "").strip().lower() or "sip",
             sip_server=os.getenv("SIP_SERVER", "").strip(),
