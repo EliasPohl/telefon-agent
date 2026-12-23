@@ -349,8 +349,6 @@ in der `.env` die Tailscale-Adresse des Handys ein: `SIP_ERLAUBTE_NETZE=100.x.y.
   - Kurzmodus (100 Sekunden): ab der Tagesgrenze `MAX_FREMDKOSTEN_PRO_TAG` und für Nummern, die in 30 Tagen
     zweimal als Spam auffielen. Ab der doppelten Tagesgrenze hören Unbekannte „besetzt“.
   - Jedes automatische Ende steht mit Einstufung in den Nachrichten, damit ein Irrtum auffällt.
-- **PIN:** 6 Fehlversuche in 24 Stunden über alle Anrufe zusammen sperren die PIN, auch für dich.
-  Ein Neustart hebt die Sperre auf.
 - **Abgehend:** Nami lässt das Handy wählen (`X-VSA-Dial`), weiterhin nur Nummern aus
   `ANRUF_ZIELE_ERLAUBT` und höchstens 5 pro Tag. Notrufnummern wählt die App nie.
 - **Ein Gespräch gleichzeitig:** Das Handy kann nur eins, Nami auch.

@@ -41,7 +41,7 @@ from .kern.kosten import Kostenbuch
 from .kern.anrufschutz import Anrufschutz, Lage, lage_fuer, spam_anrufe
 from .kern.latenz import Latenzbuch
 from .kern.notizen import Notizbuch
-from .kern.rechte import Klasse, PinSperre, klasse_fuer, nummer_normal
+from .kern.rechte import Klasse, klasse_fuer, nummer_normal
 from .kern.schutz import DATEN_HINWEIS
 from .konfig import Konfig
 from .ports import Anrufinfo, Brain
@@ -80,7 +80,6 @@ class Zustand:
     tokens: dict[str, tuple[float, Anrufinfo]] = field(default_factory=dict)
     unbekannt_zeiten: dict[str, list[float]] = field(default_factory=dict)
     ausgehend_heute: tuple[str, int] = ("", 0)
-    pin_sperre: PinSperre = field(default_factory=PinSperre)
 
     def token_neu(self, info: Anrufinfo) -> str:
         jetzt = time.time()
@@ -173,7 +172,6 @@ def app_bauen(z: Zustand) -> FastAPI:
             weiterleiten=weiterleiten,
             beenden=noch_nicht_bereit,
             schutz=Anrufschutz(kurz=lage is Lage.KURZ),
-            pin_sperre=z.pin_sperre,
         )
 
     async def sip_gespraech(transport, daten: dict, start, info: Anrufinfo | None = None) -> None:

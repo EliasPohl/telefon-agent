@@ -13,8 +13,8 @@ from telefon_agent import pipeline as p
 from telefon_agent.kern import anrufschutz as a
 from telefon_agent.kern.gespraech import systemanweisung
 from telefon_agent.kern.kosten import Kostenbuch, Mengen
-from telefon_agent.kern.rechte import Klasse, PinSperre
-from tests.test_kern import EIGEN, FREMD, client, rufe, sitzung, tasten
+from telefon_agent.kern.rechte import Klasse
+from tests.test_kern import EIGEN, FREMD, client, rufe, sitzung
 
 WOERTER = "Haus Wetter morgen Urlaub Katze Zeitung Suppe Fahrrad Berg Musik Garten Schule Lampe Regen Kuchen".split()
 BAND = "Guten Tag, Sie haben gewonnen, bitte rufen Sie uns sofort zurueck"
@@ -122,19 +122,6 @@ def test_vorlesen_ohne_spam(tmp_path):
     s.klasse = Klasse.EIGENTUEMER
     r = rufe(w["nachrichten_vorlesen"])
     assert [n["name"] for n in r["nachrichten"]] == ["Praxis"] and r["spam_oder_stille"] == 6
-
-
-def test_pin_durchprobieren_ueber_viele_anrufe(tmp_path):
-    sperre = PinSperre()
-    for _ in range(3):
-        s, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
-        s.pin_sperre = sperre
-        tasten(s, "1#2#")
-    s, _, _ = sitzung(tmp_path, Klasse.UNBEKANNT)
-    s.pin_sperre = sperre
-    assert tasten(s, "4711#") == "gesperrt" and s.klasse is Klasse.UNBEKANNT
-    sperre._fehler = [t - PinSperre.SEKUNDEN for t in sperre._fehler]
-    assert tasten(s, "4711#") == "ok"
 
 
 def test_spam_regeln_nur_fuer_unbekannte(tmp_path):

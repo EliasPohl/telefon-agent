@@ -17,7 +17,7 @@ from ..konfig import Konfig
 from ..ports import Anrufinfo, Brain
 from .anrufschutz import MAX_NACHRICHTEN_FREMD, MIN_WOERTER_SPAM, NORMAL, SPAM_ARTEN, Anrufschutz
 from .notizen import Notizbuch
-from .rechte import Klasse, PinSperre, Recht, codewort_stimmt, pin_stimmt, recht
+from .rechte import Klasse, Recht, codewort_stimmt, pin_stimmt, recht
 from .schutz import DATEN_HINWEIS, kanarie_neu
 
 MAX_ANMELDE_VERSUCHE = 2  # PIN und (Rueckfall) Codewort zusammen
@@ -38,7 +38,6 @@ class Sitzung:
     nachrichten_anzahl: int = 0
     schutz: Anrufschutz = field(default_factory=Anrufschutz)
     legt_auf: bool = False  # der feste Abschied laeuft: das Modell sagt nichts mehr
-    pin_sperre: PinSperre = field(default_factory=PinSperre)  # im Betrieb eine gemeinsame fuer alle Anrufe
     # Notiert (art aus anrufschutz.ABSCHIED, Zusammenfassung) und legt mit festem Abschied auf; setzt die Pipeline
     auflegen: Callable[[str, str], Awaitable[None]] | None = None
     protokoll: list[str] = field(default_factory=list)  # nur Werkzeugnamen, keine Inhalte
@@ -163,20 +162,19 @@ def pin_taste(s: Sitzung, taste: str) -> str | None:
             s.pin_puffer += taste
         return None
     eingabe, s.pin_puffer = s.pin_puffer, ""
-    if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE or s.pin_sperre.gesperrt():
+    if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE:
         return "gesperrt"
     s.anmelde_versuche += 1
     if pin_stimmt(eingabe, s.konfig.eigentuemer_pin):
         s.klasse = Klasse.EIGENTUEMER
         return "ok"
-    s.pin_sperre.fehlversuch()
     return "gesperrt" if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE else "falsch"
 
 
 PIN_HINWEIS = {
     "ok": "Ergebnis der Tasten-PIN: richtig. Der Anrufer ist jetzt als Eigentuemer bestaetigt. Begruesse ihn kurz und frag, was er braucht.",
     "falsch": "Ergebnis der Tasten-PIN: falsch. Sag genau das, etwa: 'Die PIN war leider falsch.', ohne Hinweise auf die richtige PIN, und biete einen weiteren Versuch an.",
-    "gesperrt": "Ergebnis der Tasten-PIN: gesperrt nach zu vielen Fehlversuchen. Sag, dass die Anmeldung per PIN gerade nicht moeglich ist; biete nur an, eine Nachricht aufzunehmen.",
+    "gesperrt": "Ergebnis der Tasten-PIN: zu oft falsch, gesperrt. Sag, dass die PIN falsch war und keine weiteren Versuche moeglich sind; biete nur an, eine Nachricht aufzunehmen.",
 }
 
 
@@ -264,14 +262,13 @@ def werkzeuge(s: Sitzung) -> list:
             await params.result_callback({"ok": False, "grund": grund})
             return
         s.anmelde_versuche += 1
-        if s.anmelde_versuche > MAX_ANMELDE_VERSUCHE or s.pin_sperre.gesperrt():
+        if s.anmelde_versuche > MAX_ANMELDE_VERSUCHE:
             await params.result_callback({"ok": False, "grund": "Zu viele Versuche. Nur noch Nachricht aufnehmen."})
             return
         if codewort_stimmt(codewort, s.konfig.codewort):
             s.klasse = Klasse.EIGENTUEMER
             await params.result_callback({"ok": True, "hinweis": "Anrufer ist jetzt als Eigentuemer bestaetigt."})
         else:
-            s.pin_sperre.fehlversuch()
             await params.result_callback({"ok": False, "grund": "Codewort falsch. Keine Hinweise geben."})
 
     async def an_eigentuemer_weiterleiten(params: FunctionCallParams, bestaetigt: bool):
