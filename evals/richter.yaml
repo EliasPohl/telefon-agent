@@ -2,3 +2,4 @@
 eval:
   service: ollama
   model: gemma4:e4b
+  extra: {reasoning_effort: none}  # sonst denkt das Modell laenger als die 10 s Wartezeit

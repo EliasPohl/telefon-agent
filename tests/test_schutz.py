@@ -39,7 +39,7 @@ def test_saetze_abtrennen():
 
 def test_unbekannte_duerfen_nur_nachricht_und_auflegen():
     erlaubt = set(erlaubte_werkzeuge(Klasse.UNBEKANNT)) - {"codewort_pruefen"}
-    assert erlaubt == {"nachricht_hinterlassen", "anruf_beenden"}
+    assert erlaubt == {"nachricht_hinterlassen", "spam_abweisen", "anruf_beenden"}
 
 
 def test_filter_in_der_pipeline(monkeypatch):
@@ -48,6 +48,7 @@ def test_filter_in_der_pipeline(monkeypatch):
     class S:
         kanarie = "KN-abc123"
         klasse = Klasse.UNBEKANNT
+        legt_auf = False
 
     import telefon_agent.pipeline as p
 

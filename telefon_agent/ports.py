@@ -42,6 +42,7 @@ class Anrufinfo:
     an: str
     richtung: str  # "eingehend" | "ausgehend"
     anlass: str = ""
+    kurz: bool = False  # Kurzmodus fuer Fremde, siehe kern/anrufschutz.py
 
 
 class Telefonie(Protocol):

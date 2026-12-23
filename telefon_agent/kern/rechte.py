@@ -33,6 +33,7 @@ TABELLE: dict[str, tuple[Recht, Recht, Recht, Recht]] = {
     "an_eigentuemer_weiterleiten": (_N, _B, _N, _N),
     "brain_suche": (_J, _N, _N, _N),
     "nachrichten_vorlesen": (_J, _N, _N, _N),
+    "spam_abweisen": (_N, _N, _J, _N),  # bekannte Kontakte gelten nie als Spam
     "anruf_beenden": (_J, _J, _J, _J),
 }
 

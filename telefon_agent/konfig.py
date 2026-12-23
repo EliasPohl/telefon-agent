@@ -21,6 +21,14 @@ def _zahl(name: str, standard: int) -> int:
         return standard
 
 
+def _kommazahl(name: str, standard: float) -> float:
+    try:
+        wert = float(os.getenv(name, "").strip().replace(",", ".") or standard)
+    except ValueError:
+        return standard
+    return wert if 0 <= wert < float("inf") else standard  # "nan" oder negativ wuerde die Grenze sonst still abschalten
+
+
 @dataclass(frozen=True)
 class Konfig:
     # Oeffentliche Adresse hinter dem ROFL-Proxy, z. B. p8080.m123.test-proxy-b.rofl.app.
@@ -71,6 +79,8 @@ class Konfig:
     codewort_gesprochen: bool = False  # gesprochenes Codewort laeuft durch STT und LLM
     anruf_ziele_erlaubt: list[str] = field(default_factory=list)
     max_ausgehend_pro_tag: int = 5
+    # Tagesgrenze fuer unbekannte Anrufer (rund 0,5 ct je Minute): darueber Kurzmodus, ab dem Doppelten keine Annahme. 0 = aus
+    max_fremdkosten_pro_tag: float = 0.25
 
     # S2/S3: oeffentlicher Ed25519-Schluessel der Brain-Bruecke (hex). Leer = kein Brain.
     brain_schluessel_oeffentlich: str = ""
@@ -126,6 +136,7 @@ class Konfig:
             codewort_gesprochen=os.getenv("CODEWORT_GESPROCHEN", "0") == "1",
             anruf_ziele_erlaubt=_liste("ANRUF_ZIELE_ERLAUBT"),
             max_ausgehend_pro_tag=_zahl("MAX_AUSGEHEND_PRO_TAG", 5),
+            max_fremdkosten_pro_tag=_kommazahl("MAX_FREMDKOSTEN_PRO_TAG", 0.25),
             verwaltung_token=os.getenv("VERWALTUNG_TOKEN", ""),
             brain_schluessel_oeffentlich=os.getenv("BRAIN_SCHLUESSEL_OEFFENTLICH", "").strip(),
             schluessel_quelle=os.getenv("SCHLUESSEL_QUELLE", "rofl"),
