@@ -5,7 +5,7 @@
 # Aufruf: .\handy-einrichten.ps1          (Kopplung, Installation, Shizuku, Akku, Echo-Test)
 #         .\handy-einrichten.ps1 -Weiter  (schon gekoppelt: nur verbinden und weitermachen)
 # Den Kopplungscode tippst du selbst ein; das Skript sieht und speichert ihn nicht.
-param([switch]$Weiter)
+param([switch]$Weiter, [string]$Ziel)
 $ErrorActionPreference = 'Stop'
 
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
@@ -39,7 +39,7 @@ if (-not $Weiter) {
     if ($LASTEXITCODE) { throw 'Kopplung fehlgeschlagen. Code abgelaufen? Einfach neu starten.' }
 }
 Write-Host "`nAm Handy im Wireless-Debugging-Fenster oben: 'IP-Adresse und Port' (nicht der Kopplungs-Port)."
-$ziel = Read-Host 'Adresse:Port fuer die Verbindung'
+$ziel = if ($Ziel) { $Ziel } else { Read-Host 'Adresse:Port fuer die Verbindung' }
 Invoke-Adb connect $ziel
 $env:ANDROID_SERIAL = $ziel
 $modell = (& $adb shell getprop ro.product.model).Trim(); $android = (& $adb shell getprop ro.build.version.release).Trim()
@@ -52,11 +52,14 @@ Invoke-Adb install -r $gatewayApk | Out-Null; Write-Host 'Gateway-App installier
 # 3. Shizuku starten (wie start.sh von Shizuku: den Starter aus dem App-Verzeichnis ausfuehren)
 & $adb shell monkey -p $shizuku -c android.intent.category.LAUNCHER 1 | Out-Null
 Start-Sleep 3
-$ausgabe = & $adb shell 'sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh' 2>&1
-if ($ausgabe -notmatch 'info: shizuku_starter exit with 0|already running') {
-    $apkPfad = ((& $adb shell pm path $shizuku) -replace '^package:', '').Trim()
-    $ausgabe = & $adb shell "$(Split-Path $apkPfad -Parent)/lib/arm64/libshizuku.so".Replace('\', '/') 2>&1
+$ErrorActionPreference = 'Continue'  # PowerShell 5.1 macht aus stderr von adb sonst einen Abbruch
+$ausgabe = & $adb shell 'sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh' 2>&1 | Out-String
+if ($ausgabe -notmatch 'exit with 0|already running') {
+    # Shizuku 13.6 legt start.sh erst beim Start ueber die App an; der Starter liegt im App-Verzeichnis
+    $apkPfad = ((& $adb shell pm path $shizuku | Select-Object -First 1) -replace '^package:', '').Trim()
+    $ausgabe = & $adb shell ($apkPfad -replace '/base\.apk$', '/lib/arm64/libshizuku.so') 2>&1 | Out-String
 }
+$ErrorActionPreference = 'Stop'
 if ($ausgabe -notmatch 'exit with 0|already running') { Write-Host ($ausgabe | Out-String); throw 'Shizuku startet nicht.' }
 Write-Host 'Shizuku laeuft.'
 
@@ -75,9 +78,11 @@ Invoke-Adb logcat -c
 Send-Befehl '--es', 'op', 'status'
 Start-Sleep 2
 Write-Host "`nStatus der App:"
-& $adb logcat -d | Select-String -Pattern 'status|sims=|shizuku|audio' -SimpleMatch:$false | Select-Object -Last 12
+$appPid = (& $adb shell pidof $gateway).Trim()  # nur Zeilen der Gateway-App, keine anderen Apps
+if ($appPid) { & $adb logcat -d --pid=$appPid | Select-Object -Last 12 }
 
 # 7. Machbarkeitstest: Echo
+Send-Befehl '--es', 'op', 'provision', '--es', 'target', 'handy'  # ohne Ziel weist die App jeden Anruf ab, auch im Echo-Modus
 Send-Befehl '--es', 'op', 'loopback', '--ez', 'on', 'true'
 Write-Host "`nEcho-Modus ist AN. Ruf jetzt von einem anderen Telefon deine Handynummer an."
 Write-Host 'Die App nimmt ab und spielt alles zurueck: Hoerst du deine eigene Stimme, klappt der Anrufton in beide Richtungen.'
