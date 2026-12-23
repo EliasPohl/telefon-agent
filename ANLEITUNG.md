@@ -388,7 +388,7 @@ Sie wählt sich selbst in die Enklave ein (nur ausgehend, keine Portfreigabe im
 Router). Vorher prüft sie auf der Oasis-Chain, dass dort nur dein Code
 freigegeben ist und dass der Tunnel-Schlüssel von einer geprüften Enklave
 stammt. Der Tunnel ist hybrid verschlüsselt (X25519 und ML-KEM-768). Die
-Brücke gibt nur zwei Werkzeuge weiter: `suche` (dazu liest sie selbst die zwei
+Brücke gibt nur zwei Werkzeuge weiter: `suche` (dazu liest sie selbst die drei
 besten Treffer nach) und `notiz_ablegen` (immer in den Eingang, nie mit Projekt).
 Aus Fragen und Notizen entfernt sie Rufnummern und Mailadressen.
 

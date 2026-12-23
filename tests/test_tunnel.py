@@ -113,7 +113,7 @@ def test_bruecke_laesst_nur_zwei_werkzeuge_zu_und_entfernt_nummern():
     name, args = uebersetzen("notiz_ablegen", {"titel": "Anruf: Max", "text": "ruf an unter +49 151 2345678 oder max@example.org"})
     assert name == "notiz_ablegen" and "projekt" not in args
     assert "2345678" not in args["text"] and "example.org" not in args["text"]
-    assert uebersetzen("suche", {"frage": "Wann ist der Zahnarzt?"})[1]["modus"] == "frage"
+    assert uebersetzen("suche", {"frage": "Wann ist der Zahnarzt?"})[1]["modus"] == "stichwort"
     with pytest.raises(PermissionError):
         uebersetzen("loeschen", {"pfad": "x"})
     with pytest.raises(PermissionError):
@@ -121,8 +121,15 @@ def test_bruecke_laesst_nur_zwei_werkzeuge_zu_und_entfernt_nummern():
 
 
 def test_treffer_ohne_quarantaene_und_beste_absaetze():
-    daten = {"kurzantwort": {"pfad": "b"}, "notizen": [{"pfad": "a"}, {"pfad": "q", "hinweis": "QUARANTÄNE"}, {"pfad": "b"}]}
-    assert [n["pfad"] for n in treffer_auswaehlen(daten)] == ["b", "a"]
+    antwort = (
+        "⟦stufe_max W⟧\n- **A: eins** · W · 2026-12-23 · pruefen · `C:\\B\\a.md`\n  Einzeiler\n"
+        "- **Q** · W · 2026-12-23 · `q.md` · ⚠ QUARANTÄNE: von außen\n- **B** · W · `b.md`\n\n"
+        "Regel dieses Brain: sieh erst nach (`suche`).\n- **Fett** ohne Pfad"
+    )
+    assert treffer_auswaehlen(antwort) == [
+        {"titel": "A: eins", "pfad": "C:\\B\\a.md", "datum": "2026-12-23"},
+        {"titel": "B", "pfad": "b.md", "datum": "unbekannt"},
+    ]
     text = "Einleitung " * 20 + "\n\n## Offen\n\nDer Neustart-Test fehlt noch.\n\nGanz anderes."
     assert "Offen: Der Neustart-Test fehlt noch." in passende_absaetze(text, "Was ist mit dem Neustart?", 40)
 

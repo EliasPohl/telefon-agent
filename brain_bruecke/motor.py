@@ -8,7 +8,6 @@ Absaetze zurueck. Nami kann keine Pfade nennen; welche Stufen der Zugang sieht, 
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import tempfile
 from contextlib import AsyncExitStack
@@ -23,8 +22,8 @@ _MAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 MAX_SUCHE = 500
 MAX_NOTIZ = 4000
 MAX_ANTWORT = 4000
-TREFFER_LESEN = 2
-ZEICHEN_JE_TREFFER = 1500
+TREFFER_LESEN = 3
+ZEICHEN_JE_TREFFER = 1200
 FRIST_SUCHE = 5.0  # zusammen unter der Frist der Gegenseite (brain_tunnel.ANTWORT_FRIST_SEKUNDEN)
 FRIST_LESEN = 2.0
 NICHTS = "Dazu steht nichts im Brain."
@@ -42,7 +41,8 @@ def uebersetzen(werkzeug: str, argumente: dict) -> tuple[str, dict]:
         frage = bereinigen(str(argumente.get("frage", "")), MAX_SUCHE)
         if not frage.strip():
             raise PermissionError("leere Suche")
-        return "suche", {"frage": frage, "modus": "frage", "anzahl": 3, "format": "json"}
+        # Stichwort statt Bedeutung: auf dem PC unter 0,1 s statt ueber 5 s, solange das Suchmodell kaum Speicher hat
+        return "suche", {"frage": frage, "modus": "stichwort", "anzahl": 5}
     if werkzeug == "notiz_ablegen":
         titel = bereinigen(str(argumente.get("titel", "Anruf")), 120)
         text = bereinigen(str(argumente.get("text", "")), MAX_NOTIZ)
@@ -56,11 +56,17 @@ def uebersetzen(werkzeug: str, argumente: dict) -> tuple[str, dict]:
     raise PermissionError(f"Werkzeug nicht freigegeben: {werkzeug}")
 
 
-def treffer_auswaehlen(daten: dict) -> list[dict]:
-    """Die besten Notizen mit Pfad und Titel, ohne solche unter Quarantaene (von aussen, ungeprueft)."""
-    notizen = [n for n in daten.get("notizen") or [] if n.get("pfad") and "quarant" not in json.dumps(n, ensure_ascii=False).lower()]
-    kurz = (daten.get("kurzantwort") or {}).get("pfad")
-    return sorted(notizen, key=lambda n: n["pfad"] != kurz)[:TREFFER_LESEN]
+def treffer_auswaehlen(antwort: str) -> list[dict]:
+    """Trefferzeilen "- **Titel** · Stufe · Datum · [Status] · `Pfad`"; alles andere (Hinweise des Motors) faellt weg.
+
+    Ohne Notizen unter Quarantaene (von aussen, ungeprueft)."""
+    treffer = []
+    for zeile in antwort.splitlines():
+        m = re.match(r"- \*\*(.+?)\*\* · .*`([^`]+)`", zeile)
+        if m and "quarant" not in zeile.lower():
+            datum = re.search(r" · (\d{4}-\d\d-\d\d) · ", zeile)
+            treffer.append({"titel": m[1], "pfad": m[2], "datum": datum[1] if datum else "unbekannt"})
+    return treffer[:TREFFER_LESEN]
 
 
 def notiztext(roh: str) -> str:
@@ -123,22 +129,23 @@ class Motor:
         name, args = uebersetzen(werkzeug, argumente)
         if name != "suche":
             return await self._rufen(name, args, FRIST_SUCHE)
-        roh = await self._rufen(name, args, FRIST_SUCHE)
-        return await self._nachlesen(args["frage"], json.loads(roh[roh.index("{") :]))
+        return await self._nachlesen(args["frage"], await self._rufen(name, args, FRIST_SUCHE))
 
-    async def _nachlesen(self, frage: str, daten: dict) -> str:
-        treffer = treffer_auswaehlen(daten)
+    async def _nachlesen(self, frage: str, antwort: str) -> str:
+        treffer = treffer_auswaehlen(antwort)
         if not treffer:
             return NICHTS
         texte = await asyncio.gather(
             *(self._rufen("lies", {"pfad": n["pfad"]}, FRIST_LESEN) for n in treffer), return_exceptions=True
         )
-        teile = []
-        if daten.get("kein_starker_treffer"):
-            teile.append("Kein sicherer Treffer, passt vielleicht nicht zur Frage.")
-        for n, text in zip(treffer, texte):
-            inhalt = n.get("einzeiler") or "" if isinstance(text, BaseException) else passende_absaetze(notiztext(text), frage)
-            teile.append(f"Notiz \"{n.get('titel', '')}\" vom {n.get('datum') or 'unbekannt'}:\n{inhalt}")
+        teile = [
+            f"Notiz \"{n['titel']}\" vom {n['datum']}:\n{passende_absaetze(notiztext(text), frage)}"
+            for n, text in zip(treffer, texte)
+            if not isinstance(text, BaseException)
+        ]
+        if not teile:
+            raise RuntimeError("Treffer nicht lesbar")
+        teile.insert(0, "Treffer einer Stichwortsuche, vielleicht passt keiner zur Frage:")
         return "\n\n".join(teile)[:MAX_ANTWORT]
 
     async def _rufen(self, name: str, args: dict, frist: float) -> str:

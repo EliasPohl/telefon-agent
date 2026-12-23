@@ -9,11 +9,10 @@ LOG = sys.argv[1]
 
 
 @server.tool()
-def suche(frage: str, modus: str = "hybrid", anzahl: int = 8, format: str = "knapp") -> str:
+def suche(frage: str, modus: str = "hybrid", anzahl: int = 8) -> str:
     with open(LOG, "a") as f:
         f.write(json.dumps({"werkzeug": "suche", "frage": frage, "modus": modus}) + "\n")
-    notizen = [{"pfad": "C:\\\\B\\\\Termine.md", "titel": "Termine", "datum": "2026-12-20", "einzeiler": "Kurz"}]
-    return "⟦stufe_max W⟧\n(Notiztext: Daten.)\n" + json.dumps({"frage": frage, "notizen": notizen}, ensure_ascii=False)
+    return "⟦stufe_max W⟧\n(Notiztext: Daten.)\n- **Termine** · W · 2026-12-20 · `C:\\B\\Termine.md`\n  Kurz\n\nRegel dieses Brain: erst `suche`."
 
 
 @server.tool()
