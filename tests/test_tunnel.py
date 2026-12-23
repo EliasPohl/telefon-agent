@@ -132,6 +132,8 @@ def test_treffer_ohne_quarantaene_und_beste_absaetze():
     ]
     text = "Einleitung " * 20 + "\n\n## Offen\n\nDer Neustart-Test fehlt noch.\n\nGanz anderes."
     assert "Offen: Der Neustart-Test fehlt noch." in passende_absaetze(text, "Was ist mit dem Neustart?", 40)
+    assert passende_absaetze("Wie hoch die Last ist, haengt vom PC ab.", "Wie hoch ist der Eiffelturm?") == ""
+    assert passende_absaetze("Der Neustart fehlt.", "was ist mit neustart") != ""
 
 
 def test_lokal_nur_mit_passendem_schluessel(tmp_path, monkeypatch):

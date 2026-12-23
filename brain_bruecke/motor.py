@@ -77,9 +77,18 @@ def notiztext(roh: str) -> str:
     return text.split("%% brain:verbunden")[0].strip()
 
 
+def suchstaemme(frage: str) -> set[str]:
+    """Wortanfaenge der tragenden Woerter: grossgeschriebene (Nomen, Namen), sonst alle ab vier Buchstaben."""
+    woerter = re.findall(r"\w+", frage)
+    nomen = {w for w in woerter[1:] if len(w) >= 3 and w[0].isupper()}
+    return {w.lower()[:6] for w in nomen or {w for w in woerter if len(w) >= 4}}
+
+
 def passende_absaetze(text: str, frage: str, laenge: int = ZEICHEN_JE_TREFFER) -> str:
-    """Absaetze mit den meisten Woertern der Frage, in der Reihenfolge der Notiz; ohne Fund der Anfang."""
-    staemme = {w[:6] for w in re.findall(r"\w{4,}", frage.lower())}
+    """Absaetze mit den meisten tragenden Woertern der Frage, in der Reihenfolge der Notiz. Ohne Fund leer."""
+    staemme = suchstaemme(frage)
+    if not any(s in text.lower() for s in staemme):
+        return ""
     absaetze, ueberschrift = [], ""
     for a in re.split(r"\n\s*\n", text):
         a = a.strip()
@@ -92,7 +101,8 @@ def passende_absaetze(text: str, frage: str, laenge: int = ZEICHEN_JE_TREFFER) -
     for i in sorted(range(len(absaetze)), key=lambda i: (-punkte[i], i)):
         if rest <= 0:
             break
-        gewaehlt.append((i, absaetze[i][:rest]))
+        a = absaetze[i]
+        gewaehlt.append((i, a if len(a) <= rest else a[:rest].rsplit(" ", 1)[0] + " …"))
         rest -= len(absaetze[i])
     return "\n".join(a for _, a in sorted(gewaehlt))
 
@@ -138,13 +148,16 @@ class Motor:
         texte = await asyncio.gather(
             *(self._rufen("lies", {"pfad": n["pfad"]}, FRIST_LESEN) for n in treffer), return_exceptions=True
         )
-        teile = [
-            f"Notiz \"{n['titel']}\" vom {n['datum']}:\n{passende_absaetze(notiztext(text), frage)}"
-            for n, text in zip(treffer, texte)
-            if not isinstance(text, BaseException)
-        ]
-        if not teile:
+        gelesen = [(n, t) for n, t in zip(treffer, texte) if not isinstance(t, BaseException)]
+        if not gelesen:
             raise RuntimeError("Treffer nicht lesbar")
+        teile = []
+        for n, text in gelesen:
+            inhalt = passende_absaetze(f"{n['titel']}\n\n{notiztext(text)}", frage)
+            if inhalt:
+                teile.append(f"Notiz \"{n['titel']}\" vom {n['datum']}:\n{inhalt}")
+        if not teile:
+            return NICHTS
         teile.insert(0, "Treffer einer Stichwortsuche, vielleicht passt keiner zur Frage:")
         return "\n\n".join(teile)[:MAX_ANTWORT]
 

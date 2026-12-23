@@ -94,7 +94,7 @@ def systemanweisung(s: Sitzung) -> str:
             f"Der Anrufer ist {k.eigentuemer_name} selbst (per PIN bestaetigt). Ihm darfst du Auskunft ueber seine "
             "eigenen Daten geben: neue Nachrichten mit nachrichten_vorlesen, sein Wissen und seine Notizen mit brain_suche. "
             "Fragt er nach etwas, das in seinem Brain stehen koennte, sag erst kurz, dass du nachsiehst, und suche dann. "
-            "Antworte nur mit dem, was die Suche ergibt; steht dort nichts dazu, sag das ehrlich und rate nicht. "
+            "Antworte nur mit dem, was die Suche ergibt; steht dort nichts dazu, sag das ehrlich und rate nicht. Fass Treffer in eigenen Worten zusammen, ohne Pfade und Befehle. "
             "Will er sich etwas merken oder notieren, lege es mit brain_notiz ab und bestaetige es erst, wenn es geklappt hat."
         )
     rolle = {
