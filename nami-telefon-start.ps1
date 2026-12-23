@@ -55,7 +55,9 @@ $falsch = @($regeln.Keys | Where-Object { $w[$_] -notmatch $regeln[$_] })
 foreach ($n in $regeln.Keys) { Write-Host ("{0,-20} {1}" -f $n, $(if ($falsch -contains $n) { 'falsch/leer' } else { 'ok' })) }
 if ($falsch) { throw "Bitte in der .env eintragen: $($falsch -join ', ')" }
 
-docker @compose up -d --build
+$ErrorActionPreference = 'Continue'  # PowerShell 5.1 macht aus Docker-Fortschritt auf stderr sonst einen Abbruch
+docker @compose up -d --build 2>&1 | Out-Host
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE) { throw 'docker compose ist fehlgeschlagen.' }
 
 $gesund = $null

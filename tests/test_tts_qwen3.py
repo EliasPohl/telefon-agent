@@ -104,3 +104,38 @@ def test_begruessung_vorbereitet_und_in_anrufrate(tmp_path):
         assert pcm and abs(len(pcm) - 3 * 960 // 3) <= 8  # 24 kHz -> 8 kHz: ein Drittel der Bytes
 
     asyncio.run(ablauf())
+
+
+def test_stimme_bleibt_den_ganzen_anruf_gleich():
+    """Ist die PC-Stimme zu Beginn nicht da, spricht der ganze Anruf die Ersatzstimme, auch wenn sie spaeter wiederkommt."""
+
+    async def ablauf():
+        klasse = sd._qwen3_klasse(FalscherPocket)
+        aus = klasse(url="http://127.0.0.1:9", stimme="v3")
+        assert [f async for f in aus.run_tts("Hallo.", "c1")] == ["pocket"]
+        server, url = await dienst()
+        async with server:
+            aus._qwen_url = url  # Dienst ist jetzt erreichbar ...
+            assert [f async for f in aus.run_tts("Noch was.", "c1")] == ["pocket"]  # ... gewechselt wird trotzdem nicht
+        assert aus.modus == "pocket" and aus.rueckfall == 2
+
+    asyncio.run(ablauf())
+
+
+def test_begruessung_folgt_der_stimme_des_anrufs(tmp_path):
+    from telefon_agent.konfig import Konfig
+
+    async def ablauf():
+        server, url = await dienst()
+        k = Konfig(tts_anbieter="qwen3", tts_stimme="v3", tts_qwen_url=url)
+        d = sd.Sprachdienste(k)
+        async with server:
+            await d.qwen3_vorbereiten("Hallo.", str(tmp_path))
+        d._qwen3_dienst = sd._qwen3_klasse(FalscherPocket)(url="http://127.0.0.1:9", stimme="v3")
+        assert await d.ansage_audio("Hallo.", 8000, str(tmp_path)) is None  # PC-Stimme weg: Begruessung mit Ersatzstimme
+
+    asyncio.run(ablauf())
+
+
+def test_ersatzstimme_ist_weiblich():
+    assert sd.RUECKFALL_STIMME == "eponine"  # gemessen 163 Hz; alba (133 Hz) klang am Telefon maennlich

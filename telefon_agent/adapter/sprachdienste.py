@@ -73,10 +73,12 @@ class Sprachdienste:
         from pipecat.transcriptions.language import Language
 
         if a == "qwen3":
-            # Pocket mit der Katalogstimme bleibt als Rueckfall geladen: der Anruf darf nie stumm bleiben
-            return _qwen3_klasse(PocketTTSService)(url=self.k.tts_qwen_url, stimme=self.k.tts_stimme or "v3")
+            # Pocket mit der Ersatzstimme bleibt geladen: der Anruf darf nie stumm bleiben
+            # shortcut: merkt sich den Dienst des laufenden Anrufs fuer die Begruessung; geht, weil Nami nur einen Anruf zugleich annimmt
+            self._qwen3_dienst = _qwen3_klasse(PocketTTSService)(url=self.k.tts_qwen_url, stimme=self.k.tts_stimme or "v3")
+            return self._qwen3_dienst
         # Eine Referenz-WAV klont die Stimme; sonst eine Katalogstimme
-        stimme = self.k.tts_referenz_wav or self.k.tts_stimme or "alba"
+        stimme = self.k.tts_referenz_wav or self.k.tts_stimme or RUECKFALL_STIMME
         return PocketTTSService(settings=PocketTTSService.Settings(voice=stimme, language=Language.DE))
 
     async def ansage_audio(self, text: str, rate: int, verzeichnis: str) -> bytes | None:
@@ -147,13 +149,20 @@ class Sprachdienste:
     async def _qwen3_ansage(self, text: str, rate: int, verzeichnis: str) -> bytes | None:
         from pipecat.audio.utils import create_file_resampler
 
+        dienst = getattr(self, "_qwen3_dienst", None)
+        if dienst is not None and await dienst.entscheiden() != "qwen3":
+            return None  # PC-Stimme gerade nicht da: dann spricht auch die Begruessung die Ersatzstimme, kein Wechsel
         datei = self._qwen3_datei(text, verzeichnis)
         if not datei.exists():
-            return None  # noch nicht vorbereitet: die TTS spricht im Strom (mit Rueckfall auf Pocket)
+            return None  # noch nicht vorbereitet: die TTS spricht im Strom
         return await create_file_resampler().resample(datei.read_bytes(), 24000, rate)
 
 
 QWEN3_ERSTES_TIMEOUT = 1.5  # s bis zum ersten Ton; gemessen meist 0,3-0,5 s, laenger heisst: Dienst belegt oder aus
+QWEN3_START_TIMEOUT = 3.0  # Probe zu Beginn des Anrufs: entscheidet die Stimme fuer das ganze Gespraech
+QWEN3_IM_GESPRAECH_TIMEOUT = 8.0  # danach lieber warten als die Stimme wechseln
+# Weibliche Pocket-Katalogstimme (VCTK p262), Grundton 163 Hz wie v3 (gemessen 24.12.2026); nie eine Maennerstimme
+RUECKFALL_STIMME = "eponine"
 
 
 async def qwen3_strom(url: str, stimme: str, text: str, erstes_timeout: float = QWEN3_ERSTES_TIMEOUT):
@@ -164,7 +173,7 @@ async def qwen3_strom(url: str, stimme: str, text: str, erstes_timeout: float = 
 
     import httpx
 
-    client = httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=erstes_timeout))
+    client = httpx.AsyncClient(timeout=httpx.Timeout(max(5.0, erstes_timeout), connect=erstes_timeout))
     try:
         anfrage = client.build_request("POST", f"{url.rstrip('/')}/v1/audio/speech/stream", json={"input": text, "voice": stimme})
         antwort = await asyncio.wait_for(client.send(anfrage, stream=True), erstes_timeout)
@@ -202,14 +211,30 @@ def _qwen3_klasse(basis):
         def __init__(self, *, url: str, stimme: str, **kwargs):
             from pipecat.transcriptions.language import Language
 
-            super().__init__(settings=basis.Settings(voice="alba", language=Language.DE), **kwargs)
+            super().__init__(settings=basis.Settings(voice=RUECKFALL_STIMME, language=Language.DE), **kwargs)
             self._qwen_url, self._qwen_stimme = url, stimme
+            self.modus: str | None = None  # "qwen3" oder "pocket", einmal je Anruf
+
+        async def entscheiden(self) -> str:
+            if self.modus is None:
+                try:
+                    await qwen3_holen(self._qwen_url, self._qwen_stimme, "Ja.", QWEN3_START_TIMEOUT)
+                    self.modus = "qwen3"
+                except Exception as fehler:
+                    logger.warning(f"Nami-Stimme nicht verfuegbar ({type(fehler).__name__}), ganzer Anruf mit Ersatzstimme")
+                    self.modus = "pocket"
+            return self.modus
 
         async def run_tts(self, text: str, context_id: str):
+            if await self.entscheiden() == "pocket":
+                async for frame in super().run_tts(text, context_id):
+                    yield frame
+                return
             try:
-                rate, strom = await qwen3_strom(self._qwen_url, self._qwen_stimme, text)
-            except Exception as fehler:
-                logger.warning(f"Nami-Stimme nicht verfuegbar ({type(fehler).__name__}), spreche mit Pocket")
+                rate, strom = await qwen3_strom(self._qwen_url, self._qwen_stimme, text, QWEN3_IM_GESPRAECH_TIMEOUT)
+            except Exception as fehler:  # selten: Dienst mitten im Anruf weg; einmal wechseln ist besser als Stille
+                logger.warning(f"Nami-Stimme mitten im Anruf weg ({type(fehler).__name__}), Rest mit Ersatzstimme")
+                self.modus = "pocket"
                 async for frame in super().run_tts(text, context_id):
                     yield frame
                 return
