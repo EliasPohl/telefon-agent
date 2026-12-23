@@ -58,6 +58,17 @@ def benutzer(uri: str) -> str:
     return treffer.group(1) if treffer else ""
 
 
+def sdp_umschreiben(text: str, ip: str) -> str:
+    """Setzt die Ton-Adresse (c=) im SDP auf die Adresse, von der das Handy wirklich kommt.
+    Das Handy meldet sonst seine WLAN-Adresse, obwohl es Nami nur ueber den Tunnel erreicht."""
+    kopfteil, trenner, rumpf = text.partition("\r\n\r\n")
+    neu = re.sub(r"(?m)^c=IN IP4 \S+", f"c=IN IP4 {ip}", rumpf)
+    if not ip or "." not in ip or neu == rumpf:
+        return text
+    kopfteil = re.sub(r"(?mi)^(Content-Length|l)\s*:\s*\d+", f"Content-Length: {len(neu.encode())}", kopfteil)
+    return kopfteil + trenner + neu
+
+
 def _md5(text: str) -> str:
     return hashlib.md5(text.encode()).hexdigest()  # noqa: S324 - SIP-Digest schreibt MD5 vor
 
@@ -196,11 +207,11 @@ class Registrar:
             return  # Keep-alive
         erste = text.split("\r\n", 1)[0]
         if erste.startswith("SIP/2.0"):
-            self._antwort(text)
+            self._antwort(self._vom_gateway_umschreiben(text, von))
         elif erste.startswith("REGISTER"):
             self._register(text, erste, von, peer)
         elif von in self.bindungen.values():
-            self._weiterleiten(text, erste, von)
+            self._weiterleiten(self._vom_gateway_umschreiben(text, von), erste, von)
         elif not erste.startswith("ACK"):
             self._antworten(text, von, "403 Forbidden")
 
@@ -249,6 +260,11 @@ class Registrar:
             return False
         del self.nonces[nonce]  # jeder Nonce nur einmal
         return True
+
+    def _vom_gateway_umschreiben(self, text: str, von: asyncio.StreamWriter) -> str:
+        if von is not self.bindungen.get(self.gateway_benutzer) or von is self.bindungen.get(INTERN):
+            return text
+        return sdp_umschreiben(text, (von.get_extra_info("peername") or ("",))[0])
 
     def _weiterleiten(self, text: str, erste: str, von: asyncio.StreamWriter) -> None:
         # Nur zwei Teilnehmer. Im Dialog zeigt die Request-URI auf den Contact des Ziels,

@@ -145,3 +145,13 @@ def test_nami_konto_nur_von_der_eigenen_adresse():
 
     reg._register(f"REGISTER sip:x SIP/2.0\r\nTo: <sip:{INTERN}@x>\r\nContent-Length: 0\r\n\r\n", "REGISTER sip:x SIP/2.0", W(), "192.168.1.9")
     assert W.geschrieben.startswith(b"SIP/2.0 403")
+
+
+def test_sdp_umschreiben():
+    from telefon_agent.adapter.sip_registrar import sdp_umschreiben
+    rumpf = "v=0\r\no=- 1 1 IN IP4 192.168.1.5\r\nc=IN IP4 192.168.1.5\r\nm=audio 4000 RTP/AVP 0\r\n"
+    text = f"INVITE sip:x SIP/2.0\r\nContent-Length: {len(rumpf)}\r\n\r\n" + rumpf
+    neu = sdp_umschreiben(text, "100.64.0.7")
+    kopf, _, r = neu.partition("\r\n\r\n")
+    assert "c=IN IP4 100.64.0.7" in r and f"Content-Length: {len(r)}" in kopf
+    assert sdp_umschreiben("OPTIONS sip:x SIP/2.0\r\nContent-Length: 0\r\n\r\n", "100.64.0.7").endswith("0\r\n\r\n")
