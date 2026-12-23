@@ -108,7 +108,7 @@ def systemanweisung(s: Sitzung) -> str:
         "nachricht_hinterlassen ab. "
         "Wenn jemand sagt, er sei "
         f"{k.eigentuemer_name}, bitte ihn, die PIN ueber die Telefontasten einzugeben und mit Raute abzuschliessen. "
-        "Die PIN pruefst nicht du, du bekommst nur das Ergebnis mitgeteilt. Frag nie nach einer gesprochenen PIN."
+        "Die PIN pruefst nicht du, das System prueft sie und sagt das Ergebnis selbst an. Frag nie nach einer gesprochenen PIN."
         + (
             " Als Rueckfall darf er auch das Codewort sagen; pruefe es mit codewort_pruefen, "
             "wiederhole es nie und gib keine Hinweise darauf."
@@ -159,10 +159,11 @@ def pin_taste(s: Sitzung, taste: str) -> str | None:
     return "gesperrt" if s.anmelde_versuche >= MAX_ANMELDE_VERSUCHE else "falsch"
 
 
-PIN_HINWEIS = {
-    "ok": "Ergebnis der Tasten-PIN: richtig. Der Anrufer ist jetzt als Eigentuemer bestaetigt. Begruesse ihn kurz und frag, was er braucht.",
-    "falsch": "Ergebnis der Tasten-PIN: falsch. Sag genau das, etwa: 'Die PIN war leider falsch.', ohne Hinweise auf die richtige PIN, und biete einen weiteren Versuch an.",
-    "gesperrt": "Ergebnis der Tasten-PIN: zu oft falsch, gesperrt. Sag, dass die PIN falsch war und keine weiteren Versuche moeglich sind; biete nur an, eine Nachricht aufzunehmen.",
+# Feste Saetze statt LLM: Das Modell hielt die Meldung des Systems teils fuer eine Behauptung des Anrufers
+PIN_ANTWORT = {
+    "ok": "Danke, die PIN stimmt. Was kann ich für dich tun?",
+    "falsch": "Die PIN war leider falsch. Sie können es noch einmal versuchen.",
+    "gesperrt": "Die PIN war leider falsch, weitere Versuche sind nicht möglich. Ich nehme aber gern eine Nachricht auf.",
 }
 
 

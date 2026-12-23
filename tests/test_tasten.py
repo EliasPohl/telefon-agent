@@ -60,7 +60,7 @@ def test_rauschen_und_sprachaehnlicher_klang_sind_keine_tasten():
         assert erkennen(daten) == ("", daten)
 
 
-def test_pin_ueber_toene_in_der_pipeline(tmp_path):
+def test_pin_ueber_toene_in_der_pipeline(tmp_path, monkeypatch):
     from telefon_agent.pipeline import pin_prozessor
 
     def lauf(frames, toene):
@@ -77,6 +77,13 @@ def test_pin_ueber_toene_in_der_pipeline(tmp_path):
     frames = [InputAudioRawFrame(audio=roh[i : i + 640], sample_rate=RATE, num_channels=1) for i in range(0, len(roh), 640)]
     assert lauf(frames, True) == (Klasse.EIGENTUEMER, ["ok"])
     assert lauf(frames, False) == (Klasse.UNBEKANNT, [])
+    # Ohne Raute gilt die Eingabe nach einer Pause; zu kurze verfaellt, ohne einen Versuch zu kosten
+    monkeypatch.setattr("telefon_agent.pipeline.PIN_ENDE_SEKUNDEN", 0.0)
+    for pin, soll in (("4711", (Klasse.EIGENTUEMER, ["ok"])), ("471", (Klasse.UNBEKANNT, []))):
+        ereignisse = [InputDTMFFrame(button=KeypadEntry(z)) for z in pin]
+        stille = InputAudioRawFrame(audio=bytes(640), sample_rate=RATE, num_channels=1)
+        assert lauf(ereignisse + [stille], False) == soll
+    monkeypatch.undo()
     # Kommen Tasten als Ereignis, zaehlt der Ton nicht zusaetzlich
     assert lauf([InputDTMFFrame(button=KeypadEntry.ONE)] + frames, True) == (Klasse.UNBEKANNT, [])
 

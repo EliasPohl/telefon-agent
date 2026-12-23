@@ -15,7 +15,7 @@ TASTEN = ("123", "456", "789", "*0#")
 
 STUECK_SEKUNDEN = 0.02
 MIN_STUECKE = 2  # Taste gilt ab 40 ms Ton ...
-PAUSE_STUECKE = 2  # ... und ist nach 40 ms ohne Ton losgelassen
+PAUSE_STUECKE = 3  # ... und ist nach 60 ms ohne Ton losgelassen
 MIN_PEGEL = 100.0  # Effektivwert (16 Bit); darunter ist es Rauschen
 MIN_ANTEIL = 0.75  # so viel der Energie steckt in den zwei Toenen; bei Sprache deutlich weniger
 MIN_ABSTAND = 4.0  # Vorsprung (Leistung, 6 dB) vor dem naechsten Ton derselben Gruppe

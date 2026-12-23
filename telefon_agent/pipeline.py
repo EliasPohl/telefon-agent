@@ -16,7 +16,7 @@ from loguru import logger
 
 from .kern.gespraech import (
     MAX_SEKUNDEN_UNBEKANNT,
-    PIN_HINWEIS,
+    PIN_ANTWORT,
     Sitzung,
     ansage,
     begruessung,
@@ -37,6 +37,9 @@ MAX_GESPRAECH_SEKUNDEN = 600
 AUSGABE_10MS_STUECKE = 2
 # Waehrend Nami spricht, unterbricht der Anrufer erst ab so vielen Woertern (gegen "mhm", "ja", "okay")
 RUECKKANAL_MIN_WOERTER = 3
+# So lange nach der letzten Taste gilt die Eingabe auch ohne Raute (vergessen oder im Funk verloren)
+PIN_ENDE_SEKUNDEN = 4.0
+PIN_MIN_ZIFFERN = 4
 # Telefon: Eingang 16 kHz fuer VAD/Smart Turn/STT, Ausgabe direkt 8 kHz (nur noch mu-law, kein zweites Resampling)
 TELEFON_RATE_EIN = 16000
 TELEFON_RATE_AUS = 8000
@@ -181,12 +184,14 @@ def pin_prozessor(sitzung: Sitzung, ergebnis_melden, toene: bool = False):
             super().__init__()
             self.toene = toene
             self.gemeldet = False
+            self.letzte_taste = 0.0
             self.erkennung: Tastenerkennung | None = None
 
         async def _taste(self, taste: str) -> None:
             if not self.gemeldet:
                 self.gemeldet = True
                 logger.warning(f"Erste Telefontaste erkannt ({'am Ton' if self.toene else 'als Ereignis'})")  # nie welche
+            self.letzte_taste = time.monotonic()
             ergebnis = pin_taste(sitzung, taste)
             if ergebnis:
                 logger.warning(f"PIN-Eingabe: {ergebnis}")
@@ -198,6 +203,8 @@ def pin_prozessor(sitzung: Sitzung, ergebnis_melden, toene: bool = False):
                 self.toene = False  # Tasten kommen als Ereignis; am Klang wuerden sie doppelt zaehlen
                 await self._taste(frame.button.value)
                 return  # Tasten nicht weiterreichen
+            if isinstance(frame, InputAudioRawFrame) and sitzung.pin_puffer and time.monotonic() - self.letzte_taste > PIN_ENDE_SEKUNDEN:
+                await self._taste("#" if len(sitzung.pin_puffer) >= PIN_MIN_ZIFFERN else "*")  # zu kurz: verwerfen
             if self.toene and isinstance(frame, InputAudioRawFrame) and frame.num_channels == 1:
                 if self.erkennung is None or self.erkennung.rate != frame.sample_rate:
                     self.erkennung = Tastenerkennung(frame.sample_rate)
@@ -256,10 +263,9 @@ async def gespraech_fuehren(
         from pipecat.frames.frames import LLMUpdateSettingsFrame
         from pipecat.services.settings import LLMSettings
 
-        kontext.add_message({"role": "developer", "content": systemhinweis(sitzung, PIN_HINWEIS[ergebnis])})
         # Systemprompt neu, damit er zur Klasse passt (sonst steht dort weiter "unbekannter Anrufer")
         neu = LLMUpdateSettingsFrame(delta=LLMSettings(system_instruction=systemanweisung(sitzung)))
-        await worker.queue_frames([neu, LLMRunFrame()])
+        await worker.queue_frames([neu, TTSSpeakFrame(PIN_ANTWORT[ergebnis], append_to_context=True)])
 
     pipeline = Pipeline(
         [
