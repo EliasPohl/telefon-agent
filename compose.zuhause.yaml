@@ -1,0 +1,47 @@
+# Nami zu Hause (oder auf einem eigenen Server) mit dem Handy als Gateway, SIP_MODUS=server.
+# Das Handy erreicht Nami ueber Tailscale, im WLAN wie unterwegs; am Router und in der
+# Windows-Firewall muss nichts freigegeben werden. Start: .\nami-telefon-start.ps1
+services:
+  tailscale:
+    # shortcut: Tag "stable" statt Digest, nach dem ersten Start per Digest festnageln
+    image: ghcr.io/tailscale/tailscale:stable
+    hostname: nami
+    environment:
+      TS_AUTHKEY: ${TAILSCALE_AUTHKEY}
+      TS_HOSTNAME: nami
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"  # echtes Netzgeraet, damit der Ton (UDP) direkt bei Nami ankommt
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - tailscale:/var/lib/tailscale
+    ports:
+      - "127.0.0.1:8080:8080"  # /gesund und Verwaltung nur auf diesem PC
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9002/healthz"]
+      interval: 5s
+      retries: 24
+    restart: unless-stopped
+
+  telefon-agent:
+    build: .
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      TELEFONIE_ANBIETER: sip
+      SIP_MODUS: server
+      SCHLUESSEL_QUELLE: lokal
+      DATENVERZEICHNIS: /daten
+    volumes:
+      - daten:/daten
+    restart: unless-stopped
+
+volumes:
+  tailscale:
+  daten:
