@@ -29,6 +29,7 @@ from pipecat.transports.base_transport import TransportParams
 
 from telefon_agent.adapter.brain_stub import BrainNichtVerbunden
 from telefon_agent.adapter.sprachdienste import Sprachdienste
+from telefon_agent.kern.anrufschutz import MIN_WOERTER
 from telefon_agent.kern.gespraech import Sitzung
 from telefon_agent.kern.kosten import Kostenbuch
 from telefon_agent.kern.latenz import Latenzbuch
@@ -79,6 +80,9 @@ async def bot(runner_args: RunnerArguments):
             "eval": lambda: EvalTransportParams(audio_in_enabled=True, audio_out_enabled=True),
         },
     )
+    if getattr(runner_args, "transport_type", None) == "eval":  # setzt create_transport
+        # Text laeuft an der Spracherkennung vorbei und wird nicht gezaehlt; ohne das griffen spam_abweisen und die Notizpflicht nie
+        sitzung.schutz.woerter = MIN_WOERTER
     m = Messwerte()
     beginn = time.monotonic()
     try:

@@ -50,11 +50,12 @@ class Kostenbuch:
         self._datei.parent.mkdir(parents=True, exist_ok=True)
         self.preise = preise or preise_laden()
 
-    def gespraech_ablegen(self, m: Mengen, modell: str, tts: str, telefonie: str, dauer_s: float, jetzt: float | None = None) -> dict:
+    def gespraech_ablegen(self, m: Mengen, modell: str, tts: str, telefonie: str, dauer_s: float, jetzt: float | None = None, fremd: bool = False) -> dict:
         eintrag = {
             "zeit": int(jetzt or time.time()),
             "dauer_s": round(dauer_s, 1),
             "telefonie": telefonie,
+            "fremd": fremd,
             "tts": tts,
             "mengen": asdict(m),
             "kosten": kosten_berechnen(m, self.preise, modell, tts, telefonie, dauer_s),
@@ -67,6 +68,15 @@ class Kostenbuch:
         if not self._datei.exists():
             return []
         return [json.loads(z) for z in self._datei.read_text(encoding="utf-8").splitlines() if z.strip()]
+
+    def fremd_heute(self, jetzt: float | None = None) -> float:
+        """Was unbekannte Anrufer heute gekostet haben (fuer die Tagesgrenze)."""
+        heute = time.strftime("%Y-%m-%d", time.localtime(jetzt or time.time()))
+        return sum(
+            e["kosten"]["summe"]
+            for e in self.eintraege()
+            if e.get("fremd") and time.strftime("%Y-%m-%d", time.localtime(e["zeit"])) == heute
+        )
 
     def auswertung(self, jetzt: float | None = None, letzte: int = 10) -> dict:
         eintraege = self.eintraege()
@@ -82,6 +92,7 @@ class Kostenbuch:
             "waehrung": self.preise.get("waehrung", "USD"),
             "preise_stand": self.preise.get("stand", ""),
             "heute": summe(e for e in eintraege if tag(e) == heute),
+            "heute_fremd": summe(e for e in eintraege if tag(e) == heute and e.get("fremd")),
             "monat": summe(e for e in eintraege if tag(e).startswith(monat)),
             "gesamt": summe(eintraege),
             "gespraeche": len(eintraege),

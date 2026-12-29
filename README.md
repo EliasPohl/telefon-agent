@@ -28,6 +28,7 @@ Anrufer ── Twilio ──WebSocket──▶ [ Enklave: FastAPI + Pipecat ]
 
 - Rufnummer allein gilt nicht als Beweis: Eigentümer erst nach Codewort (zwei Versuche).
 - Unbekannte können nur eine Nachricht hinterlassen, höchstens 3 Anrufe pro Stunde.
+- Spam, Stille, Schleifen und Hinhalten beenden das Gespräch; Tagesgrenze für Kosten durch Unbekannte.
 - Twilio-Webhooks mit Signaturprüfung, Medienkanal nur mit Einmal-Token.
 - Ausgehende Anrufe nur an freigegebene Nummern, Tageslimit.
 - KI-Hinweis im ersten Satz, keine Aufnahme, keine Gesprächsinhalte im Log.
