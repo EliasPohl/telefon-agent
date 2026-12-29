@@ -19,7 +19,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ".[test]"
-      - run: pytest -q
+      - run: pytest -q --ignore tests/test_sip_gateway.py
+      # eigener Prozess: die SIP-Laufzeit laesst sich je Prozess nur einmal einstellen
+      - run: pytest -q tests/test_sip_gateway.py
 
   image:
     needs: testen
