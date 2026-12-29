@@ -14,6 +14,8 @@ import hmac
 
 import httpx
 
+from ..tunnel.protokoll import EnklavenSchluessel
+
 ROFL_SOCKET = "/run/rofl-appd.sock"
 
 
@@ -54,3 +56,11 @@ class LokalSchluessel:
 
     def metadaten_setzen(self, werte: dict[str, str]) -> None:
         self.metadaten = dict(werte)  # lokal: nur merken (fuer Tests)
+
+
+def tunnel_schluessel(schluessel) -> EnklavenSchluessel:
+    """Feste Tunnel-Schluessel aus dem Schluessel-Port (in ROFL: nur in der Enklave)."""
+    return EnklavenSchluessel.aus_saatgut(
+        schluessel.datenschluessel("tunnel-x25519"),
+        schluessel.datenschluessel("tunnel-mlkem-1") + schluessel.datenschluessel("tunnel-mlkem-2"),
+    )
