@@ -17,7 +17,7 @@ from loguru import logger
 
 from ..tunnel.protokoll import EnklavenSchluessel, Kanal, ServerHandshake, TunnelFehler
 
-ANTWORT_FRIST_SEKUNDEN = 3.0  # am Telefon zaehlt jede Sekunde
+ANTWORT_FRIST_SEKUNDEN = 8.0  # etwas mehr als die Fristen der Bruecke; Nami sagt vorher, dass sie nachsieht
 HANDSHAKE_FRIST_SEKUNDEN = 10.0
 PING_SEKUNDEN = 20.0
 ERLAUBTE_WERKZEUGE = {"suche", "notiz_ablegen"}
