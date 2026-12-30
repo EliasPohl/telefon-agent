@@ -18,7 +18,7 @@ RUN if [ "$LOKALE_STIMME" = "1" ]; then pip install ".[lokale-stimme]"; else pip
 
 # Stimmmodell beim Bauen laden, damit der Container ohne Download startet
 RUN if [ "$LOKALE_STIMME" = "1" ]; then \
-      python -c "from pocket_tts import TTSModel; TTSModel.load_model(language='german').get_state_for_audio_prompt('alba')"; fi
+      python -c "from pocket_tts import TTSModel; TTSModel.load_model(language='german').get_state_for_audio_prompt('eponine')"; fi
 
 RUN useradd --uid 10001 --create-home agent && mkdir -p /daten && chown agent /daten && mkdir -p /opt/modelle && chown -R agent /opt/modelle  # andere Stimmen laedt Nami beim ersten Anruf nach
 USER agent
