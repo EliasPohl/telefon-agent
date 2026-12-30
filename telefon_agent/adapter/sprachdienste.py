@@ -27,6 +27,7 @@ class Sprachdienste:
             api_key=self.k.deepgram_api_key,
             base_url=f"wss://{self.k.deepgram_host}",
             settings=DeepgramSTTService.Settings(model="nova-3", language="de", smart_format=True, endpointing=False),
+            mip_opt_out=self.k.deepgram_mip_opt_out,
         )
 
     def llm(self, systemanweisung: str):
@@ -53,6 +54,7 @@ class Sprachdienste:
                 api_key=self.k.deepgram_api_key,
                 base_url=f"wss://{self.k.deepgram_host}",
                 settings=DeepgramTTSService.Settings(voice=self.k.tts_stimme or "aura-2-viktoria-de"),
+                mip_opt_out=self.k.deepgram_mip_opt_out,
             )
         if a == "qwen3":
             # shortcut: nur die Schnittstelle (24 kHz, satzweise); Modellwahl kommt spaeter
@@ -88,7 +90,8 @@ class Sprachdienste:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post(
                     f"https://{self.k.deepgram_host}/v1/speak",
-                    params={"model": stimme, "encoding": "linear16", "sample_rate": rate, "container": "none"},
+                    params={"model": stimme, "encoding": "linear16", "sample_rate": rate, "container": "none",
+                            "mip_opt_out": str(self.k.deepgram_mip_opt_out).lower()},
                     headers={"Authorization": f"Token {self.k.deepgram_api_key}"},
                     json={"text": text},
                 )
